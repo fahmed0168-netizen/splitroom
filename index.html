@@ -645,7 +645,7 @@ const app = {
   view: "lobby",
   me: { id: uid(), name: "", seat: "A" },
   code: "", host: false, seed: 0, st: null, puzA: null, puzB: null,
-  link: null, peerLast: 0, peerName: "", chat: [], dev: false, conn: "off"
+  link: null, peerLast: 0, peerName: "", peerMic: false, chat: [], dev: false, conn: "off"
 };
 const STAGES = 5;
 
@@ -697,12 +697,16 @@ function connectNet(){
 }
 function send(o){ return app.link ? app.link.publish(JSON.stringify(o), false) : false; }
 function publishState(){ return app.link && app.st ? app.link.publish(JSON.stringify({ t: "s", st: app.st, id: app.me.id }), true) : false; }
-function announce(){ if (!app.link) return; send({ t: "h", id: app.me.id, name: app.me.name, seat: mySeat() || app.me.seat }); }
+function announce(){ if (!app.link) return; send({ t: "h", id: app.me.id, name: app.me.name, seat: mySeat() || app.me.seat, mic: (VOICE.local && !VOICE.muted) ? 1 : 0 }); }
 
 let helloTimer = null, hostTick = null;
 function startLoops(){
   clearInterval(helloTimer); clearInterval(hostTick);
-  helloTimer = setInterval(() => { announce(); if (!app.host && !app.st) send({ t: "q", id: app.me.id }); }, 2600);
+  helloTimer = setInterval(() => {
+    announce();
+    const waiting = !app.st || !app.st.players.A || !app.st.players.B;
+    if (!app.host && waiting) send({ t: "q", id: app.me.id });
+  }, 1200);
   hostTick = setInterval(hostTickFn, 250);
 }
 function hostTickFn(){
@@ -722,6 +726,13 @@ function hostTickFn(){
   if (bar && st && st.stage === 4) bar.style.width = (st.hs ? clamp((Date.now() - st.hs) / 2000, 0, 1) * 100 : 0).toFixed(0) + "%";
   const cl = $("#clock");
   if (cl && st) cl.textContent = fmtTime(st.startedAt ? ((st.wonAt || Date.now()) - st.startedAt) : 0);
+  if (app.st && peerOnline() && (VOICE.local || app.peerMic) && voiceIsOfferer() && VOICE.state !== "live" && VOICE.state !== "asking"){
+    const pcState = VOICE.pc ? VOICE.pc.connectionState : "none";
+    if ((pcState === "none" || pcState === "failed" || pcState === "closed") && Date.now() - (app._vo || 0) > 6000){
+      app._vo = Date.now();
+      voiceOffer();
+    }
+  }
   const pill = $("#peerpill");
   if (pill && st && Date.now() - (app._pp || 0) > 1200){
     app._pp = Date.now();
@@ -737,6 +748,7 @@ function handleMessage(m){
     case "h":
       app.peerLast = Date.now();
       app.peerName = m.name || "Partner";
+      app.peerMic = !!m.mic;
       if (app.host && app.st && m.id !== app.me.id){
         const P = app.st.players; let changed = false;
         if (P.A && P.A.id === m.id){ if (P.A.name !== app.peerName){ P.A.name = app.peerName; changed = true; } }
@@ -748,10 +760,30 @@ function handleMessage(m){
         if (changed){ publishState(); render(); }
       }
       break;
-    case "q": if (app.host) publishState(); break;
+    case "q":
+      if (app.host){
+        if (app.st && m.id && m.id !== app.me.id){
+          const P = app.st.players;
+          if ((!P.A || P.A.id === m.id || !P.B || P.B.id === m.id)){
+            if (P.A && P.A.id === m.id){}
+            else if (P.B && P.B.id === m.id){}
+            else if (!P.A && app.me.seat !== "A") P.A = { id: m.id, name: m.name || "Partner" };
+            else if (!P.B && app.me.seat !== "B") P.B = { id: m.id, name: m.name || "Partner" };
+            else if (!P.A) P.A = { id: m.id, name: m.name || "Partner" };
+            else if (!P.B) P.B = { id: m.id, name: m.name || "Partner" };
+          }
+        }
+        publishState();
+      }
+      break;
     case "s": if (m.id && m.id !== app.me.id) app.peerLast = Date.now(); applyState(m.st); break;
     case "a": if (app.host) hostApply(m.a, m.seat); break;
     case "c": app.chat.push({ who: m.name || "Partner", text: m.m || "", me: false }); if (app.chat.length > 60) app.chat.shift(); Sfx.msg(); renderChat(); break;
+    case "rtc":
+      if (m.k === "offer") voiceOnOffer(m.sdp);
+      else if (m.k === "answer") voiceOnAnswer(m.sdp);
+      else if (m.k === "ice") voiceOnIce(m.cand);
+      break;
     case "x": app.peerLast = 0; render(); break;
   }
 }
@@ -995,6 +1027,15 @@ function roomHtml(){
         <div class="chatrow"><input type="text" id="chatin" maxlength="180" placeholder="type... (use your voice call)">
         <button class="btn" data-act="sendchat">SEND</button></div>
       </div>
+      <div class="sidecard"><h3>VOICE</h3>
+        <div class="peer" id="voicestate">${voiceStatusText()}</div>
+        <div class="btnrow" style="margin-top:9px">
+          ${!VOICE.local ? `<button class="btn teal" data-act="mic">TURN ON MIC</button>` : ``}
+          ${VOICE.local ? `<button class="btn" data-act="mute">${VOICE.muted ? "UNMUTE" : "MUTE"}</button>` : ``}
+          ${VOICE.state === "failed" ? `<button class="btn" data-act="micretry">RECONNECT</button>` : ``}
+        </div>
+        <div class="note">${voiceNoteText()}</div>
+      </div>
       <div class="sidecard"><h3>ROOM</h3>
         <div class="btnrow" style="margin-top:0">
           ${app.host ? `<button class="btn" data-act="restart">NEW MAZE</button>` : ``}
@@ -1132,6 +1173,175 @@ function renderChat(){
   log.scrollTop = log.scrollHeight;
 }
 
+/* ---------------- voice chat (WebRTC, signalled over the room topic) ---------------- */
+const VOICE = {
+  pc: null, local: null, muted: false,
+  state: "off",          // off | asking | ready | connecting | live | failed
+  err: "", pending: [], politeWait: false, audio: null, remoteLive: false
+};
+const ICE_SERVERS = {
+  iceServers: [
+    { urls: "stun:stun.l.google.com:19302" },
+    { urls: "stun:global.stun.twilio.com:3478" },
+    { urls: "stun:stun1.l.google.com:19302" }
+  ]
+};
+
+function voiceIsOfferer(){ return (mySeat() || app.me.seat) === "A"; }
+function voiceSend(k, extra){
+  const m = { t: "rtc", k: k, id: app.me.id };
+  if (extra) Object.assign(m, extra);
+  send(m);
+}
+function voiceAudioEl(){
+  if (VOICE.audio) return VOICE.audio;
+  let a = document.getElementById("remoteaudio");
+  if (!a){
+    a = document.createElement("audio");
+    a.id = "remoteaudio";
+    a.autoplay = true;
+    a.setAttribute("playsinline", "1");
+    document.body.appendChild(a);
+  }
+  VOICE.audio = a;
+  return a;
+}
+function voiceStatusText(){
+  if (VOICE.state === "off") return "Mic off. Voice is optional: the text box works on its own.";
+  if (VOICE.state === "asking") return "Asking Chrome for the microphone...";
+  if (VOICE.state === "ready") return VOICE.muted ? "Connected. Your mic is muted." : "Connected. Your mic is live. Waiting for their audio.";
+  if (VOICE.state === "connecting") return "Connecting to your partner...";
+  if (VOICE.state === "live"){
+    if (!VOICE.local) return "Connected. Your mic is off, so they cannot hear you yet.";
+    return VOICE.muted ? "Voice live. You are muted." : "Voice live. You are on.";
+  }
+  if (VOICE.state === "failed") return "Voice could not connect" + (VOICE.err ? " (" + VOICE.err + ")" : "") + ". Text chat still works.";
+  return "";
+}
+function voiceNoteText(){
+  const partnerMic = app.peerMic ? "Their mic is on." : "Their mic is off.";
+  return partnerMic + " Voice goes straight between your two browsers (WebRTC, free public STUN). If one of you is behind a strict network the audio may not connect; the text box always does.";
+}
+
+function voicePc(){
+  if (VOICE.pc) return VOICE.pc;
+  const pc = new RTCPeerConnection(ICE_SERVERS);
+  VOICE.pc = pc;
+  pc.onicecandidate = (e) => { if (e.candidate) voiceSend("ice", { cand: e.candidate.toJSON() }); };
+  pc.ontrack = (e) => {
+    const a = voiceAudioEl();
+    const stream = (e.streams && e.streams[0]) ? e.streams[0] : new MediaStream([e.track]);
+    a.srcObject = stream;
+    const p = a.play();
+    if (p && p.catch) p.catch(() => {});
+    VOICE.remoteLive = true;
+    if (VOICE.state !== "live"){ VOICE.state = "live"; render(); }
+  };
+  pc.onconnectionstatechange = () => {
+    const s = pc.connectionState;
+    if (s === "connected"){ VOICE.state = VOICE.remoteLive ? "live" : "ready"; VOICE.err = ""; render(); }
+    else if (s === "failed"){ VOICE.state = "failed"; VOICE.err = "no direct route"; render(); }
+    else if (s === "disconnected"){ VOICE.state = "connecting"; render(); }
+  };
+  return pc;
+}
+function voiceAttachLocal(){
+  if (!VOICE.local || !VOICE.pc) return;
+  const track = VOICE.local.getAudioTracks()[0];
+  if (!track) return;
+  const trs = VOICE.pc.getTransceivers();
+  let tr = null;
+  for (let i = 0; i < trs.length; i++){
+    if (trs[i].receiver && trs[i].receiver.track && trs[i].receiver.track.kind === "audio"){ tr = trs[i]; break; }
+  }
+  if (!tr) tr = trs[0];
+  if (!tr) return;
+  try {
+    tr.sender.replaceTrack(track);
+    tr.direction = "sendrecv";
+  } catch(e){}
+}
+async function voiceEnable(){
+  if (VOICE.state === "asking") return;
+  VOICE.state = "asking"; VOICE.err = ""; render();
+  try {
+    VOICE.local = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
+  } catch(e){
+    VOICE.state = "failed";
+    VOICE.err = (e && e.name) ? e.name : "microphone blocked";
+    VOICE.local = null;
+    render();
+    return;
+  }
+  VOICE.muted = false;
+  VOICE.state = VOICE.remoteLive ? "live" : "ready";
+  announce();
+  if (voiceIsOfferer() && peerOnline()) voiceOffer();
+  else if (VOICE.pc) voiceAttachLocal();
+  render();
+}
+async function voiceOffer(){
+  const pc = voicePc();
+  if (pc.getTransceivers().length === 0){
+    try { pc.addTransceiver("audio", { direction: "sendrecv" }); } catch(e){}
+  }
+  if (VOICE.local) voiceAttachLocal();
+  try {
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    voiceSend("offer", { sdp: pc.localDescription.sdp });
+    if (VOICE.state === "ready" || VOICE.state === "off") VOICE.state = "connecting";
+    render();
+  } catch(e){ VOICE.state = "failed"; VOICE.err = "offer failed"; render(); }
+}
+async function voiceOnOffer(sdp){
+  const pc = voicePc();
+  try {
+    await pc.setRemoteDescription({ type: "offer", sdp: sdp });
+    const trs = pc.getTransceivers();
+    if (trs.length && trs[0].direction !== "sendrecv"){ try { trs[0].direction = "sendrecv"; } catch(e){} }
+    if (VOICE.local) voiceAttachLocal();
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+    voiceSend("answer", { sdp: pc.localDescription.sdp });
+    for (let i = 0; i < VOICE.pending.length; i++){ try { await pc.addIceCandidate(VOICE.pending[i]); } catch(e){} }
+    VOICE.pending = [];
+    if (VOICE.state === "off" || VOICE.state === "ready"){ VOICE.state = "connecting"; render(); }
+  } catch(e){ VOICE.err = "answer failed"; VOICE.state = "failed"; render(); }
+}
+async function voiceOnAnswer(sdp){
+  const pc = VOICE.pc;
+  if (!pc || pc.signalingState === "stable") return;
+  try {
+    await pc.setRemoteDescription({ type: "answer", sdp: sdp });
+    for (let i = 0; i < VOICE.pending.length; i++){ try { await pc.addIceCandidate(VOICE.pending[i]); } catch(e){} }
+    VOICE.pending = [];
+  } catch(e){ VOICE.err = "answer failed"; }
+}
+async function voiceOnIce(cand){
+  const pc = VOICE.pc;
+  if (!cand) return;
+  if (!pc || !pc.remoteDescription){ VOICE.pending.push(cand); return; }
+  try { await pc.addIceCandidate(cand); } catch(e){}
+}
+function voiceToggleMute(){
+  if (!VOICE.local) return;
+  const t = VOICE.local.getAudioTracks()[0];
+  if (!t) return;
+  VOICE.muted = !VOICE.muted;
+  t.enabled = !VOICE.muted;
+  announce();
+  render();
+}
+function voiceReset(){
+  try { if (VOICE.pc) VOICE.pc.close(); } catch(e){}
+  VOICE.pc = null; VOICE.pending = []; VOICE.remoteLive = false;
+  VOICE.state = VOICE.local ? "ready" : "off";
+  VOICE.err = "";
+  if (VOICE.local) voiceEnable();
+  else render();
+}
+
 /* ---------------- input ---------------- */
 document.addEventListener("click", (e) => {
   const el = e.target.closest("[data-act]");
@@ -1159,6 +1369,9 @@ document.addEventListener("click", (e) => {
   else if (a === "valve") act({ k: "valve", c: el.getAttribute("data-c"), d: parseInt(el.getAttribute("data-d"), 10) });
   else if (a === "move") act({ k: "move", d: el.getAttribute("data-d") });
   else if (a === "restart"){ if (app.host) restartRoom(); }
+  else if (a === "mic") voiceEnable();
+  else if (a === "mute") voiceToggleMute();
+  else if (a === "micretry") voiceReset();
   else if (a === "sendchat") sendChat();
 });
 
