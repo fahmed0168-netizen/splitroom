@@ -205,6 +205,34 @@ input[type=text]:focus{border-color:var(--amber-d); box-shadow:0 0 0 3px rgba(25
 .stats{display:flex; gap:20px; justify-content:center; margin:20px 0}
 .stat b{display:block; font-size:24px; color:#fff; font-family:"Consolas",monospace}
 .stat span{font-size:10px; letter-spacing:.18em; color:var(--dim2)}
+
+/* ---------- v2: two panels ---------- */
+.panels{display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:6px}
+@media(max-width:1000px){.panels{grid-template-columns:1fr}}
+.pane{border:1px solid var(--line); border-radius:12px; background:#0c1216; padding:12px; min-height:430px; position:relative}
+.pane.mine{border-color:#4a3413; box-shadow:inset 0 0 50px rgba(255,150,50,.05)}
+.pane.theirs{border-color:#134a42; box-shadow:inset 0 0 50px rgba(79,224,192,.05)}
+.panehead{display:flex; align-items:center; gap:8px; margin-bottom:10px}
+.panehead .tag{font-size:10px; letter-spacing:.18em; padding:4px 8px; border-radius:6px}
+.tag.mine{background:#2a1d0c; color:var(--amber); border:1px solid var(--amber-d)}
+.tag.theirs{background:#0c2a26; color:var(--teal); border:1px solid var(--teal-d)}
+.panehead .nm{font-size:11px; color:var(--dim)}
+.pane .stage-title{font-size:15px; letter-spacing:.12em}
+.pane .stage-desc{font-size:11.5px; margin-bottom:10px}
+.donebar{position:absolute; right:12px; top:12px; font-size:10px; letter-spacing:.14em; color:var(--dim2)}
+.donebar b{color:var(--green)}
+.minipad{display:grid; grid-template-columns:repeat(3,64px); gap:7px; justify-content:center; margin:6px auto}
+.minipad .key{height:58px; font-size:24px}
+.minislots{display:flex; gap:6px; justify-content:center; margin:8px 0}
+.minislots .slot{width:42px; height:46px; font-size:20px}
+.maze2{display:grid; gap:3px; justify-content:center; margin:6px auto}
+.maze2 .cell{width:44px; height:44px; font-size:7.5px; border-radius:5px}
+.maze2 .cell .d.n,.maze2 .cell .d.s{width:8px; height:3px; margin-left:-4px}
+.maze2 .cell .d.w,.maze2 .cell .d.e{height:8px; width:3px; margin-top:-4px}
+.compact .valve{padding:8px}
+.compact .valve .vv{font-size:28px}
+.compact .valve .vn{font-size:9px; margin-bottom:6px}
+.compact .valve .vb button{width:28px; height:26px; font-size:13px}
 </style>
 </head>
 <body>
@@ -611,358 +639,240 @@ function buildRoom(seed, code){
   };
 }
 
-/* ------------------------------ app state ------------------------------ */
+
+/* ============================ v2 app ============================ */
 const app = {
   view: "lobby",
-  me: { id: uid(), name: "", role: "runner" },
-  code: "",
-  host: false,
-  seed: 0,
-  st: null,
-  puz: null,
-  link: null,
-  peerLast: 0,
-  peerName: "",
-  peerRole: null,
-  chat: [],
-  dev: false,
-  swapView: false,
-  toastT: null,
-  lastHoldTick: 0,
-  conn: "off"
+  me: { id: uid(), name: "", seat: "A" },
+  code: "", host: false, seed: 0, st: null, puzA: null, puzB: null,
+  link: null, peerLast: 0, peerName: "", chat: [], dev: false, conn: "off"
 };
+const STAGES = 5;
 
-function isHost(){ return app.host; }
-function myRole(){
+function mySeat(){
   if (!app.st) return null;
-  const p = app.st.players;
-  if (p.runner && p.runner.id === app.me.id) return "runner";
-  if (p.arch && p.arch.id === app.me.id) return "arch";
+  if (app.st.players.A && app.st.players.A.id === app.me.id) return "A";
+  if (app.st.players.B && app.st.players.B.id === app.me.id) return "B";
   return null;
 }
-function otherRole(r){ return r === "runner" ? "arch" : "runner"; }
-function partnerName(r){
-  const o = otherRole(r);
-  const p = app.st && app.st.players[o];
-  return p ? p.name : "your partner";
-}
-function peerOnline(){
-  return app.peerLast && (Date.now() - app.peerLast < 9000);
-}
-function toast(msg){
-  const t = $("#toast");
-  if (!t) return;
-  t.textContent = msg;
-  t.classList.add("show");
-  clearTimeout(app.toastT);
-  app.toastT = setTimeout(() => t.classList.remove("show"), 2600);
-}
+function otherSeat(s){ return s === "A" ? "B" : "A"; }
+function seatName(s){ const p = app.st && app.st.players[s]; return p ? p.name : "your partner"; }
+function myPuz(){ return mySeat() === "A" ? app.puzA : app.puzB; }
+function theirPuz(){ return mySeat() === "A" ? app.puzB : app.puzA; }
+function solvedKey(s){ return s === "A" ? "sa" : "sb"; }
+function peerOnline(){ return app.peerLast && (Date.now() - app.peerLast < 9000); }
+function toast(msg){ const t = $("#toast"); if (!t) return; t.textContent = msg; t.classList.add("show"); clearTimeout(app.toastT); app.toastT = setTimeout(() => t.classList.remove("show"), 2600); }
 
-/* ------------------------------ networking ------------------------------ */
-function topicFor(code){ return TOPIC_BASE + "/" + code; }
-
-function connectNet(){
-  if (app.link) app.link.stop();
-  app.conn = "connecting";
-  app.link = new MqttLink(topicFor(app.code), {
-    onopen(){
-      app.conn = "on";
-      announce();
-      if (isHost()) publishState();
-      else send({ t: "q", id: app.me.id });
-      render();
-    },
-    onclose(wasOn){
-      app.conn = "off";
-      render();
-    },
-    onmessage(text){
-      let m;
-      try { m = JSON.parse(text); } catch(e){ return; }
-      handleMessage(m);
-    }
-  });
-  app.link.start();
-  render();
-}
-
-function send(obj){
-  if (!app.link) return false;
-  return app.link.publish(JSON.stringify(obj), false);
-}
-function publishState(){
-  if (!app.link || !app.st) return false;
-  return app.link.publish(JSON.stringify({ t: "s", st: app.st, id: app.me.id }), true);
-}
-function announce(){
-  if (!app.link) return;
-  const r = myRole();
-  send({ t: "h", id: app.me.id, name: app.me.name, role: r || app.me.role, host: isHost() });
-}
-
-let helloTimer = null, hostTick = null;
-function startLoops(){
-  clearInterval(helloTimer); clearInterval(hostTick);
-  helloTimer = setInterval(() => {
-    announce();
-    if (!isHost() && !app.st) send({ t: "q", id: app.me.id });
-  }, 2600);
-  hostTick = setInterval(hostTickFn, 250);
-}
-
-function hostTickFn(){
-  if (!app.st) return;
-  const now = Date.now();
-  if (isHost()){
-    // start the clock once both players are in
-    if (!app.st.startedAt && app.st.players.runner && app.st.players.arch){
-      app.st.startedAt = now; publishState();
-    }
-    // both-hold finish
-    if (app.st.stage === 4 && !app.st.won){
-      const both = app.st.hold.runner && app.st.hold.arch;
-      if (both){
-        if (!app.st.holdStart) { app.st.holdStart = now; publishState(); }
-        else if (now - app.st.holdStart >= 2000){ app.st.won = true; app.st.wonAt = now; Sfx.win(); publishState(); render(); }
-      } else if (app.st.holdStart){ app.st.holdStart = null; publishState(); }
-    }
-  }
-  // local hold progress bar
-  const bar = $("#holdbar");
-  if (bar && app.st && app.st.stage === 4){
-    const p = app.st.holdStart ? clamp((Date.now() - app.st.holdStart) / 2000, 0, 1) : 0;
-    bar.style.width = (p * 100).toFixed(0) + "%";
-  }
-  // timer refresh
-  const tEl = $("#clock");
-  if (tEl && app.st){
-    const end = app.st.wonAt || Date.now();
-    tEl.textContent = fmtTime((app.st.startedAt ? end - app.st.startedAt : 0));
-  }
-  // peer presence refresh
-  if (app.st && (Date.now() - app.lastHoldTick > 1500)){
-    app.lastHoldTick = Date.now();
-    const pill = $("#peerpill");
-    if (pill){
-      const on = peerOnline();
-      pill.className = "pill " + (on ? "ok" : "warn");
-      pill.innerHTML = "<b>" + (on ? "PARTNER ONLINE" : "WAITING FOR PARTNER") + "</b>";
-    }
-  }
-}
-
-function handleMessage(m){
-  if (!m || !m.t) return;
-  if (m.id && m.id === app.me.id) return;   // ignore our own echoes
-  switch (m.t){
-    case "h":
-      app.peerLast = Date.now();
-      app.peerName = m.name || "Partner";
-      if (isHost() && app.st && m.id !== app.me.id){
-        const P = app.st.players;
-        let changed = false;
-        if (P.runner && P.runner.id === m.id){ if (P.runner.name !== app.peerName){ P.runner.name = app.peerName; changed = true; } }
-        else if (P.arch && P.arch.id === m.id){ if (P.arch.name !== app.peerName){ P.arch.name = app.peerName; changed = true; } }
-        else if (!P.runner && app.me.role !== "runner"){ P.runner = { id: m.id, name: app.peerName }; changed = true; }
-        else if (!P.arch && app.me.role !== "arch"){ P.arch = { id: m.id, name: app.peerName }; changed = true; }
-        else if (!P.runner){ P.runner = { id: m.id, name: app.peerName }; changed = true; }
-        else if (!P.arch){ P.arch = { id: m.id, name: app.peerName }; changed = true; }
-        if (changed){ publishState(); render(); }
-      }
-      break;
-    case "q":
-      if (isHost() && app.st) publishState();
-      break;
-    case "s":
-      if (m.id && m.id !== app.me.id) app.peerLast = Date.now();
-      applyState(m.st);
-      break;
-    case "a":
-      if (isHost()) hostApply(m.a, m.role, m.id);
-      break;
-    case "c":
-      app.chat.push({ who: m.name || "Partner", text: m.m || "", me: false });
-      if (app.chat.length > 60) app.chat.shift();
-      Sfx.msg();
-      renderChat();
-      break;
-    case "x":
-      app.peerLast = 0;
-      render();
-      break;
-  }
-}
-
-function applyState(st){
-  if (!st) return;
-  const first = !app.st;
-  app.st = st;
-  if (!app.puz || app.seed !== st.seed){ app.seed = st.seed; app.puz = buildRoom(st.seed, app.code); }
-  if (first && app.view !== "room"){ app.view = "room"; }
-  render();
-}
-
-/* ------------------------------ actions ------------------------------ */
-function act(a){
-  if (!app.st) return;
-  if (isHost()) hostApply(a, myRole(), app.me.id);
-  else send({ t: "a", a: a, role: myRole(), id: app.me.id });
-}
-
-function hostApply(a, role, id){
-  if (!a || !app.st) return;
-  const st = app.st;
-  const p = app.puz;
-  let changed = false;
-
-  if (a.k === "swap" && st.stage < 4){
-    if (st.players.runner && st.players.arch){
-      const r = st.players.runner, ar = st.players.arch;
-      st.players.runner = ar; st.players.arch = r;
-      changed = true;
-      toast("Roles swapped");
-    }
-  } else if (a.k === "restart"){
-    restartRoom();
-    return;
-  } else if (a.k === "press" && st.stage === 0 && role === "runner"){
-    const g = p.keypad.pad[a.i];
-    const need = p.keypad.code[st.entry.length];
-    if (g && need && g.n === need.n){
-      st.entry.push(a.i);
-      Sfx.click();
-      if (st.entry.length >= 4){
-        st.solved[0] = true; Sfx.door();
-        setTimeout(() => { if (app.st) { app.st.stage = 1; app.st.entry = []; publishState(); render(); } }, 1100);
-      }
-    } else {
-      st.entry = []; st.wrongAt = Date.now(); st.wrongIdx = a.i || 0;
-      Sfx.bad();
-    }
-    changed = true;
-  } else if (a.k === "flip" && st.stage === 1 && role === "runner"){
-    st.flipTries = (st.flipTries || 0) + 1;
-    if (a.i === p.breakers.target){
-      st.solved[1] = true; Sfx.clunk();
-      setTimeout(() => { if (app.st) { app.st.stage = 2; publishState(); render(); } }, 1100);
-    } else {
-      st.flipAt = Date.now(); st.flipIdx = a.i; Sfx.bad();
-    }
-    changed = true;
-  } else if (a.k === "valve" && st.stage === 2 && role === "runner"){
-    const c = a.c;
-    if (["r","b","g","y"].includes(c)){
-      st.valves[c] = (st.valves[c] + (a.d > 0 ? 1 : 9)) % 10;
-      Sfx.click();
-      const v = st.valves;
-      if (p.valves.test.every(f => f(v))){
-        st.solved[2] = true; Sfx.door();
-        setTimeout(() => { if (app.st) { app.st.stage = 3; publishState(); render(); } }, 1100);
-      }
-      changed = true;
-    }
-  } else if (a.k === "move" && st.stage === 3 && role === "runner"){
-    const pos = st.pos || { x: p.maze.start.x, y: p.maze.start.y };
-    const d = a.d;
-    if (p.maze.open[p.maze.key(pos.x, pos.y)][d]){
-      const dx = d === "E" ? 1 : d === "W" ? -1 : 0;
-      const dy = d === "S" ? 1 : d === "N" ? -1 : 0;
-      const np = { x: pos.x + dx, y: pos.y + dy };
-      st.pos = np; st.moves = (st.moves || 0) + 1; Sfx.click();
-      if (np.x === p.maze.exit.x && np.y === p.maze.exit.y){
-        st.solved[3] = true; Sfx.door();
-        setTimeout(() => { if (app.st) { app.st.stage = 4; publishState(); render(); } }, 1200);
-      }
-      changed = true;
-    } else {
-      st.bumpAt = Date.now();
-      changed = true;
-    }
-  } else if (a.k === "hold" && st.stage === 4){
-    const r = role || (a.r);
-    if (r) { st.hold[r] = !!a.v; changed = true; }
-  }
-
-  if (changed){ publishState(); render(); }
-}
-
-function restartRoom(){
-  const seed = Math.floor(Math.random() * 1e9);
-  const players = app.st ? app.st.players : { runner: null, arch: null };
-  app.st = newState(app.code, seed);
-  app.st.players = players;
+function buildPuzzles(seed, code){
   app.seed = seed;
-  app.puz = buildRoom(seed, app.code);
-  app.chat = [];
-  publishState();
-  render();
+  app.puzA = buildRoom(seed, code + "-A");
+  app.puzB = buildRoom(seed, code + "-B");
 }
-
 function newState(code, seed){
   return {
-    v: 3, code: code, seed: seed, createdAt: Date.now(),
-    stage: 0, solved: [false, false, false, false],
-    players: { runner: null, arch: null },
-    startedAt: null,
-    entry: [], wrongAt: 0, wrongIdx: -1,
-    flipTries: 0, flipAt: 0, flipIdx: -1,
-    valves: { r: 0, b: 0, g: 0, y: 0 },
-    pos: null, moves: 0, bumpAt: 0,
-    hold: { runner: false, arch: false }, holdStart: null,
+    v: 4, code: code, seed: seed, createdAt: Date.now(), stage: 0,
+    players: { A: null, B: null }, startedAt: null,
+    sa: [false,false,false,false], sb: [false,false,false,false],
+    ea: [], eb: [], wa: 0, wb: 0, wia: -1, wib: -1,
+    fa: 0, fb: 0, fla: 0, flb: 0, flia: -1, flib: -1,
+    va: { r:0,b:0,g:0,y:0 }, vb: { r:0,b:0,g:0,y:0 },
+    pa: -1, pb: -1, ma: 0, mb: 0,
+    ha: false, hb: false, hs: null,
     won: false, wonAt: null
   };
 }
 
-/* ------------------------------ lobby actions ------------------------------ */
-function createRoom(role){
-  app.me.role = role;
-  app.code = randCode();
-  app.host = true;
-  const seed = Math.floor(Math.random() * 1e9);
-  app.seed = seed;
-  app.st = newState(app.code, seed);
-  app.st.players[role] = { id: app.me.id, name: app.me.name };
-  app.puz = buildRoom(seed, app.code);
-  app.view = "room";
-  app.chat = [];
-  connectNet();
-  startLoops();
+/* ---------------- network ---------------- */
+function topicFor(code){ return "splitroom/v4/" + code; }
+function connectNet(){
+  if (app.link) app.link.stop();
+  app.conn = "connecting";
+  app.link = new MqttLink(topicFor(app.code), {
+    onopen(){ app.conn = "on"; announce(); if (app.host) publishState(); else send({ t: "q", id: app.me.id }); render(); },
+    onclose(){ app.conn = "off"; render(); },
+    onmessage(text){ let m; try { m = JSON.parse(text); } catch(e){ return; } handleMessage(m); }
+  });
+  app.link.start();
+  render();
+}
+function send(o){ return app.link ? app.link.publish(JSON.stringify(o), false) : false; }
+function publishState(){ return app.link && app.st ? app.link.publish(JSON.stringify({ t: "s", st: app.st, id: app.me.id }), true) : false; }
+function announce(){ if (!app.link) return; send({ t: "h", id: app.me.id, name: app.me.name, seat: mySeat() || app.me.seat }); }
+
+let helloTimer = null, hostTick = null;
+function startLoops(){
+  clearInterval(helloTimer); clearInterval(hostTick);
+  helloTimer = setInterval(() => { announce(); if (!app.host && !app.st) send({ t: "q", id: app.me.id }); }, 2600);
+  hostTick = setInterval(hostTickFn, 250);
+}
+function hostTickFn(){
+  const st = app.st;
+  if (st && app.host){
+    const now = Date.now();
+    if (!st.startedAt && st.players.A && st.players.B){ st.startedAt = now; publishState(); }
+    if (st.stage === 4 && !st.won){
+      const both = st.ha && st.hb;
+      if (both){
+        if (!st.hs){ st.hs = now; publishState(); }
+        else if (now - st.hs >= 2000){ st.won = true; st.wonAt = now; Sfx.win(); publishState(); render(); }
+      } else if (st.hs){ st.hs = null; publishState(); }
+    }
+  }
+  const bar = $("#holdbar");
+  if (bar && st && st.stage === 4) bar.style.width = (st.hs ? clamp((Date.now() - st.hs) / 2000, 0, 1) * 100 : 0).toFixed(0) + "%";
+  const cl = $("#clock");
+  if (cl && st) cl.textContent = fmtTime(st.startedAt ? ((st.wonAt || Date.now()) - st.startedAt) : 0);
+  const pill = $("#peerpill");
+  if (pill && st && Date.now() - (app._pp || 0) > 1200){
+    app._pp = Date.now();
+    const on = peerOnline();
+    pill.className = "pill " + (on ? "ok" : "warn");
+    pill.innerHTML = "<b>" + (on ? "PARTNER ONLINE" : "WAITING FOR PARTNER") + "</b>";
+  }
+}
+function handleMessage(m){
+  if (!m || !m.t) return;
+  if (m.id && m.id === app.me.id) return;
+  switch (m.t){
+    case "h":
+      app.peerLast = Date.now();
+      app.peerName = m.name || "Partner";
+      if (app.host && app.st && m.id !== app.me.id){
+        const P = app.st.players; let changed = false;
+        if (P.A && P.A.id === m.id){ if (P.A.name !== app.peerName){ P.A.name = app.peerName; changed = true; } }
+        else if (P.B && P.B.id === m.id){ if (P.B.name !== app.peerName){ P.B.name = app.peerName; changed = true; } }
+        else if (!P.A && app.me.seat !== "A"){ P.A = { id: m.id, name: app.peerName }; changed = true; }
+        else if (!P.B && app.me.seat !== "B"){ P.B = { id: m.id, name: app.peerName }; changed = true; }
+        else if (!P.A){ P.A = { id: m.id, name: app.peerName }; changed = true; }
+        else if (!P.B){ P.B = { id: m.id, name: app.peerName }; changed = true; }
+        if (changed){ publishState(); render(); }
+      }
+      break;
+    case "q": if (app.host) publishState(); break;
+    case "s": if (m.id && m.id !== app.me.id) app.peerLast = Date.now(); applyState(m.st); break;
+    case "a": if (app.host) hostApply(m.a, m.seat); break;
+    case "c": app.chat.push({ who: m.name || "Partner", text: m.m || "", me: false }); if (app.chat.length > 60) app.chat.shift(); Sfx.msg(); renderChat(); break;
+    case "x": app.peerLast = 0; render(); break;
+  }
+}
+function applyState(st){
+  if (!st) return;
+  const first = !app.st;
+  const seedChanged = !app.st || app.st.seed !== st.seed;
+  app.st = st;
+  if (seedChanged) buildPuzzles(st.seed, app.code);
+  if (first && app.view !== "room") app.view = "room";
   render();
 }
 
+/* ---------------- actions ---------------- */
+function act(a){
+  const seat = mySeat() || app.me.seat;
+  if (app.host) hostApply(a, seat);
+  else send({ t: "a", a: a, seat: seat, id: app.me.id });
+}
+function stageDone(st, seat){
+  const k = solvedKey(seat);
+  return !!st[k][st.stage];
+}
+function checkStage(st){
+  if (st.stage >= 4) return;
+  if (st.sa[st.stage] && st.sb[st.stage]){
+    st.stage++;
+    if (st.stage === 4) Sfx.door();
+  }
+}
+function hostApply(a, seat){
+  const st = app.st; if (!st || !a || (seat !== "A" && seat !== "B")) return;
+  const p = seat === "A" ? app.puzA : app.puzB;
+  const sk = solvedKey(seat);
+  let changed = false;
+  if (a.k === "restart"){ restartRoom(); return; }
+  if (a.k === "press" && st.stage === 0){
+    const ent = seat === "A" ? st.ea : st.eb;
+    const g = p.keypad.pad[a.i];
+    const need = p.keypad.code[ent.length];
+    if (g && need && g.n === need.n){
+      ent.push(a.i); Sfx.click();
+      if (ent.length >= 4){ st[sk][0] = true; Sfx.door(); }
+    } else {
+      ent.length = 0;
+      if (seat === "A"){ st.wa = Date.now(); st.wia = a.i || 0; } else { st.wb = Date.now(); st.wib = a.i || 0; }
+      Sfx.bad();
+    }
+    changed = true;
+  } else if (a.k === "flip" && st.stage === 1){
+    if (seat === "A") st.fa++; else st.fb++;
+    if (a.i === p.breakers.target){ st[sk][1] = true; Sfx.clunk(); }
+    else { if (seat === "A"){ st.fla = Date.now(); st.flia = a.i; } else { st.flb = Date.now(); st.flib = a.i; } Sfx.bad(); }
+    changed = true;
+  } else if (a.k === "valve" && st.stage === 2){
+    const v = seat === "A" ? st.va : st.vb;
+    if (["r","b","g","y"].includes(a.c)){
+      v[a.c] = (v[a.c] + (a.d > 0 ? 1 : 9)) % 10;
+      Sfx.click();
+      if (p.valves.test.every(f => f(v))) st[sk][2] = true;
+      changed = true;
+    }
+  } else if (a.k === "move" && st.stage === 3){
+    const posKey = seat === "A" ? "pa" : "pb";
+    let pos = st[posKey];
+    if (pos == null || pos < 0) pos = p.maze.start.y * 5 + p.maze.start.x;
+    const x = pos % 5, y = Math.floor(pos / 5);
+    if (p.maze.open[p.maze.key(x, y)][a.d]){
+      const dx = a.d === "E" ? 1 : a.d === "W" ? -1 : 0;
+      const dy = a.d === "S" ? 1 : a.d === "N" ? -1 : 0;
+      st[posKey] = (y + dy) * 5 + (x + dx);
+      if (seat === "A") st.ma++; else st.mb++;
+      Sfx.click();
+      if (x + dx === p.maze.exit.x && y + dy === p.maze.exit.y) st[sk][3] = true;
+      changed = true;
+    } else { Sfx.bad(); changed = true; }
+  } else if (a.k === "hold" && st.stage === 4){
+    if (seat === "A") st.ha = !!a.v; else st.hb = !!a.v;
+    changed = true;
+  }
+  if (changed){
+    checkStage(st);
+    publishState();
+    render();
+  }
+}
+function restartRoom(){
+  const players = app.st ? app.st.players : { A: null, B: null };
+  const seed = Math.floor(Math.random() * 1e9);
+  app.st = newState(app.code, seed);
+  app.st.players = players;
+  buildPuzzles(seed, app.code);
+  app.chat = [];
+  publishState(); render();
+}
+function createRoom(seat){
+  app.me.seat = seat;
+  app.code = randCode(); app.host = true;
+  const seed = Math.floor(Math.random() * 1e9);
+  app.st = newState(app.code, seed);
+  app.st.players[seat] = { id: app.me.id, name: app.me.name };
+  buildPuzzles(seed, app.code);
+  app.view = "room"; app.chat = [];
+  connectNet(); startLoops(); render();
+}
 function joinRoom(code){
   app.code = code.toUpperCase().replace(/[^A-Z0-9]/g, "");
-  app.host = false;
-  app.st = null;
-  app.puz = null;
-  app.view = "room";
-  app.chat = [];
-  connectNet();
-  startLoops();
-  render();
+  app.host = false; app.st = null; app.puzA = app.puzB = null;
+  app.view = "room"; app.chat = [];
+  connectNet(); startLoops(); render();
 }
 
-/* ------------------------------ rendering ------------------------------ */
-const STAGE_NAMES = ["SYMBOL LOCK", "BREAKER PANEL", "PRESSURE VALVES", "THE MAZE", "THE EXIT"];
+/* ---------------- render ---------------- */
+const DOOR_NAMES = ["SYMBOL LOCK", "BREAKER PANEL", "PRESSURE VALVES", "THE MAZE", "THE EXIT"];
 
 function render(){
   const root = $("#app");
-  const activeId = document.activeElement ? document.activeElement.id : "";
-  const activeVal = document.activeElement && document.activeElement.value;
-  if (app.view === "lobby") root.innerHTML = lobbyHtml();
-  else root.innerHTML = roomHtml();
-  if (activeId === "chatin"){
-    const el = $("#chatin");
-    if (el){ el.value = activeVal || ""; el.focus(); }
-  }
-  if (activeId === "namein"){
-    const el = $("#namein");
-    if (el){ el.value = activeVal || ""; el.focus(); }
-  }
-  if (activeId === "codein"){
-    const el = $("#codein");
-    if (el){ el.value = activeVal || ""; el.focus(); }
-  }
+  const aid = document.activeElement ? document.activeElement.id : "";
+  const aval = document.activeElement ? document.activeElement.value : "";
+  root.innerHTML = app.view === "lobby" ? lobbyHtml() : roomHtml();
+  if (aid && $("#" + aid)){ $("#" + aid).value = aval || ""; $("#" + aid).focus(); }
   renderChat();
 }
 
@@ -970,98 +880,102 @@ function lobbyHtml(){
   return `
   <div class="card">
     <div class="lobby-title">SPLITROOM</div>
-    <div class="lobby-sub">TWO PLAYERS · ONE MAZE · NO WAY OUT ALONE</div>
-    <p>You are both trapped in the same maze, in two different places. One of you stands in the corridors with the locks. The other sits in the control room with the maps and the manuals. Neither of you can get out without the other talking.</p>
+    <div class="lobby-sub">TWO PLAYERS - TWO ROOMS - NO WAY OUT ALONE</div>
+    <p>You are each locked in your own room of the same maze. Your own door needs something only your partner can see, and their door needs something only you can see. Nobody gets out until both doors are open.</p>
     <div class="grid2" style="margin-top:6px">
       <div>
-        <div class="field">
-          <label>YOUR NAME</label>
+        <div class="field"><label>YOUR NAME</label>
           <input type="text" id="namein" maxlength="14" placeholder="e.g. Ahmed" value="${esc(app.me.name)}">
         </div>
-        <div class="field"><label>I WILL PLAY AS</label></div>
+        <div class="field"><label>I AM PLAYER</label></div>
         <div class="rolepick">
-          <button class="rolecard ${app.me.role === "runner" ? "on" : ""}" data-act="pickrole" data-r="runner">
-            <b>THE RUNNER</b>
-            <span>Inside the maze. You see the locks, the keypad, the valves and the doors. You press and turn things.</span>
+          <button class="rolecard ${app.me.seat === "A" ? "on" : ""}" data-act="pickseat" data-s="A">
+            <b>PLAYER A</b><span>Room A. Your partner reads from Room B's sheet.</span>
           </button>
-          <button class="rolecard ${app.me.role === "arch" ? "on" : ""}" data-act="pickrole" data-r="arch">
-            <b>THE ARCHIVIST</b>
-            <span>In the control room. You see the sequence sheets, the panel manual and the map. You read things out.</span>
+          <button class="rolecard ${app.me.seat === "B" ? "on" : ""}" data-act="pickseat" data-s="B">
+            <b>PLAYER B</b><span>Room B. Your partner reads from Room A's sheet.</span>
           </button>
         </div>
-        <div class="btnrow">
-          <button class="btn primary" data-act="create">CREATE ROOM</button>
-        </div>
+        <div class="btnrow"><button class="btn primary" data-act="create">CREATE ROOM</button></div>
       </div>
       <div>
-        <div class="field">
-          <label>JOINING SOMEONE? TYPE THEIR 5-LETTER CODE</label>
+        <div class="field"><label>JOINING SOMEONE? TYPE THEIR 5-LETTER CODE</label>
           <input type="text" id="codein" maxlength="5" placeholder="ABC23" style="letter-spacing:.3em; text-transform:uppercase">
         </div>
-        <div class="btnrow">
-          <button class="btn teal" data-act="join">JOIN ROOM</button>
-        </div>
-        <div class="note">You and your partner each open this same file on your own computer. One of you creates a room and reads out the 5-letter code; the other types it in. That is the only setup.</div>
+        <div class="btnrow"><button class="btn teal" data-act="join">JOIN ROOM</button></div>
+        <div class="note">Both of you open this same file on your own computer. One creates a room and reads out the code, the other types it in.</div>
       </div>
     </div>
   </div>
   <div class="grid2">
     <div class="card">
       <h2>HOW IT WORKS</h2>
-      <p>Five doors. Each one needs something only your partner can see: a sequence, a rule, a set of constraints, a route through the maze.</p>
-      <p>Nothing in the game tells you both the same thing. If you are stuck, you are probably not asking each other enough questions.</p>
-      <p>There is no chat requirement: the game has a small text box, but it is built to be played on a voice call. Call each other before you start.</p>
+      <p>Every door exists twice: once in your room, once in theirs. Your screen shows your own lock on the left, and the sheet that opens <b>their</b> lock on the right.</p>
+      <p>So you both solve and you both help: you press what they read to you, and you read what they have to press. A door only opens when both rooms are through it.</p>
+      <p>Call each other before you start. The game has a small text box, but it is built to be played out loud.</p>
     </div>
     <div class="card">
       <h2>BEFORE YOU START</h2>
-      <p>Both of you need this file and an internet connection. It is a single HTML file: double-click it and it opens in your browser.</p>
-      <p>Works on any computer with a browser. No install, no account, nothing to download after this.</p>
-      <p>Time is counted from the moment you are both in the room. There is no way to lose: the maze waits for you.</p>
+      <p>Both of you need this file and an internet connection. Double-click it and it opens in your browser.</p>
+      <p>Five doors. Nothing to install, no account, no cost.</p>
+      <p>The clock starts when you are both in the room. There is no way to lose.</p>
     </div>
   </div>`;
 }
 
 function roomHtml(){
-  const code = app.code || "-----";
-  const role = myRole();
-  const st = app.st;
-  const elapsed = st && st.startedAt ? fmtTime((st.wonAt || Date.now()) - st.startedAt) : "00:00";
+  const st = app.st, seat = mySeat();
   const dots = [0,1,2,3,4].map(i => {
-    const done = st && (i < st.stage || (st.stage === 5));
+    const done = st && i < st.stage;
     const now = st && i === st.stage;
     return `<div class="dot ${done ? "done" : now ? "now" : ""}"></div>`;
   }).join("");
-  const connPill = app.conn === "on" ? `<span class="pill ok"><b>CONNECTED</b></span>`
-    : app.conn === "connecting" ? `<span class="pill warn"><b>CONNECTING…</b></span>`
-    : `<span class="pill bad"><b>RECONNECTING…</b></span>`;
-
+  const connPill = app.conn === "on" ? `<span class="pill ok"><b>CONNECTED</b></span>` : app.conn === "connecting" ? `<span class="pill warn"><b>CONNECTING...</b></span>` : `<span class="pill bad"><b>RECONNECTING...</b></span>`;
   let body;
   if (!st){
-    body = `<div class="card" style="text-align:center; padding:48px 20px">
+    body = `<div class="card" style="text-align:center;padding:48px 20px">
       <div class="stage-title">WAITING FOR THE ROOM</div>
-      <p style="max-width:520px;margin:10px auto">Looking for room <b class="mono" style="color:#ffb454">${esc(code)}</b>. Keep this window open. If the host has not created the room yet, it will connect the moment they do.</p>
-      <div class="btnrow" style="justify-content:center"><button class="btn" data-act="leave">BACK</button></div>
-    </div>`;
+      <p style="max-width:520px;margin:10px auto">Looking for room <b class="mono" style="color:#ffb454">${esc(app.code)}</b>. Keep this window open.</p>
+      <div class="btnrow" style="justify-content:center"><button class="btn" data-act="leave">BACK</button></div></div>`;
   } else if (st.won){
-    body = winHtml();
+    const t = st.startedAt ? fmtTime((st.wonAt || Date.now()) - st.startedAt) : "00:00";
+    body = `<div class="stagewrap" style="text-align:center;padding:38px 20px">
+      <h1 style="font-size:30px;letter-spacing:.24em;color:#4fe0c0">BOTH ROOMS OPEN</h1>
+      <p style="color:#7d8f9c;max-width:520px;margin:10px auto">Two doors, two keys, one way out. Whatever was chasing you is still in there.</p>
+      <div class="stats"><div class="stat"><b>${t}</b><span>TIME</span></div>
+      <div class="stat"><b>${(st.fa||0)+(st.fb||0)}</b><span>WRONG BREAKERS</span></div>
+      <div class="stat"><b>${(st.ma||0)+(st.mb||0)}</b><span>STEPS</span></div></div>
+      <div class="btnrow" style="justify-content:center">
+        ${app.host ? `<button class="btn primary" data-act="restart">NEW MAZE</button>` : `<button class="btn" disabled>WAITING FOR HOST</button>`}
+        <button class="btn" data-act="leave">BACK TO START</button></div></div>`;
   } else {
-    const r = role || app.me.role;
-    body = `<div class="stagewrap ${r === "runner" ? "runner" : "arch"}">
+    const s = seat || app.me.seat;
+    body = `<div class="stagewrap ${s === "A" ? "runner" : "arch"}">
       <div class="rolebar">
-        <span class="tag ${r === "runner" ? "runner" : "arch"}">${r === "runner" ? "YOU ARE THE RUNNER" : "YOU ARE THE ARCHIVIST"}</span>
-        <span class="who">${esc(app.me.name || "You")}${st.players[otherRole(r)] ? " · with " + esc(st.players[otherRole(r)].name) : " · waiting for a partner"}</span>
-        ${app.dev ? `<span class="pill" style="margin-left:auto"><b style="cursor:pointer" data-act="devswap">SWITCH VIEW</b></span>` : ""}
+        <span class="tag ${s === "A" ? "runner" : "arch"}">YOU ARE PLAYER ${s}</span>
+        <span class="who">${esc(app.me.name || "You")}${st.players[otherSeat(s)] ? " - with " + esc(st.players[otherSeat(s)].name) : " - waiting for a partner"}</span>
+        <span class="who" style="margin-left:auto">DOOR ${st.stage + 1} OF 5 - ${DOOR_NAMES[st.stage]}</span>
       </div>
-      ${stageHtml(st.stage, app.swapView ? otherRole(r) : r)}
+      <div class="panels">
+        <div class="pane mine">
+          <div class="panehead"><span class="tag mine">YOUR ROOM</span><span class="nm">you press, you turn</span>
+          ${st[solvedKey(s)][st.stage] ? `<span class="donebar"><b>CLEARED</b></span>` : ``}</div>
+          ${mineHtml(st, s)}
+        </div>
+        <div class="pane theirs">
+          <div class="panehead"><span class="tag theirs">THEIR ROOM</span><span class="nm">${esc(seatName(otherSeat(s)))}'s sheet - read it out</span>
+          ${st[solvedKey(otherSeat(s))][st.stage] ? `<span class="donebar"><b>CLEARED</b></span>` : ``}</div>
+          ${theirsHtml(st, s)}
+        </div>
+      </div>
     </div>`;
   }
-
   return `
   <div class="top">
-    <div class="brand">SPLITROOM<small>TWO PLAYERS · ONE WAY OUT</small></div>
+    <div class="brand">SPLITROOM<small>TWO ROOMS - ONE WAY OUT</small></div>
     <div class="grow"></div>
-    <span class="pill"><b>ROOM ${esc(code)}</b> <span style="cursor:pointer;color:#ffb454" data-act="copy">COPY</span></span>
-    <span class="pill"><b id="clock">${elapsed}</b></span>
+    <span class="pill"><b>ROOM ${esc(app.code)}</b> <span style="cursor:pointer;color:#ffb454" data-act="copy">COPY</span></span>
+    <span class="pill"><b id="clock">${st && st.startedAt ? fmtTime((st.wonAt || Date.now()) - st.startedAt) : "00:00"}</b></span>
     <div class="dots">${dots}</div>
     <span class="pill" id="peerpill"><b>${peerOnline() ? "PARTNER ONLINE" : "WAITING FOR PARTNER"}</b></span>
     ${connPill}
@@ -1069,260 +983,188 @@ function roomHtml(){
   <div class="shell">
     <div>${body}</div>
     <div class="side">
-      <div class="sidecard">
-        <h3>PARTNER</h3>
+      <div class="sidecard"><h3>PARTNER</h3>
         <div class="peer">
-          ${st && st.players.runner ? `<b>${esc(st.players.runner.name)}</b> · RUNNER` : `<b>—</b> · empty seat`}<br>
-          ${st && st.players.arch ? `<b>${esc(st.players.arch.name)}</b> · ARCHIVIST` : `<b>—</b> · empty seat`}
+          ${st && st.players.A ? `<b>${esc(st.players.A.name)}</b> - PLAYER A` : `<b>-</b> - empty seat`}<br>
+          ${st && st.players.B ? `<b>${esc(st.players.B.name)}</b> - PLAYER B` : `<b>-</b> - empty seat`}
         </div>
         <div class="note" style="margin-top:8px">${peerOnline() ? "Connected." : "Not answering. Ask them to keep the page open."}</div>
       </div>
-      <div class="sidecard">
-        <h3>CHAT</h3>
+      <div class="sidecard"><h3>CHAT</h3>
         <div class="log" id="chatlog"></div>
-        <div class="chatrow">
-          <input type="text" id="chatin" maxlength="180" placeholder="type… (use your voice call)">
-          <button class="btn" data-act="sendchat">SEND</button>
-        </div>
+        <div class="chatrow"><input type="text" id="chatin" maxlength="180" placeholder="type... (use your voice call)">
+        <button class="btn" data-act="sendchat">SEND</button></div>
       </div>
-      <div class="sidecard">
-        <h3>ROOM</h3>
+      <div class="sidecard"><h3>ROOM</h3>
         <div class="btnrow" style="margin-top:0">
-          ${isHost() ? `<button class="btn" data-act="swap">SWAP ROLES</button>` : ``}
-          ${isHost() ? `<button class="btn" data-act="restart">NEW MAZE</button>` : ``}
+          ${app.host ? `<button class="btn" data-act="restart">NEW MAZE</button>` : ``}
           <button class="btn" data-act="leave">LEAVE</button>
         </div>
-        <div class="note">Relay: ${esc(app.link ? app.link.brokerName : "—")}</div>
+        <div class="note">Relay: ${esc(app.link ? app.link.brokerName : "-")}</div>
       </div>
     </div>
   </div>`;
 }
 
-function winHtml(){
-  const st = app.st;
-  const time = st.startedAt ? fmtTime((st.wonAt || Date.now()) - st.startedAt) : "00:00";
-  return `<div class="stagewrap" style="text-align:center; padding:38px 20px">
-    <h1 style="font-size:30px;letter-spacing:.24em;color:#4fe0c0">YOU ARE OUT</h1>
-    <p style="color:#7d8f9c;max-width:520px;margin:10px auto">The door closed behind you. Whatever was chasing you is still in there.</p>
-    <div class="stats">
-      <div class="stat"><b>${time}</b><span>TIME</span></div>
-      <div class="stat"><b>${st.flipTries || 0}</b><span>WRONG BREAKERS</span></div>
-      <div class="stat"><b>${st.moves || 0}</b><span>STEPS IN THE MAZE</span></div>
-    </div>
-    <div class="btnrow" style="justify-content:center">
-      ${isHost() ? `<button class="btn primary" data-act="restart">NEW MAZE</button>` : `<button class="btn" disabled>WAITING FOR HOST</button>`}
-      <button class="btn" data-act="leave">BACK TO START</button>
-    </div>
-  </div>`;
-}
-
-function stageHtml(stage, role){
-  if (stage === 0) return stage0(role);
-  if (stage === 1) return stage1(role);
-  if (stage === 2) return stage2(role);
-  if (stage === 3) return stage3(role);
-  return stage4(role);
-}
-
-function stage0(role){
-  const p = app.puz.keypad, st = app.st;
-  const flashIdx = Date.now() - st.wrongAt < 900 ? st.wrongIdx : -1;
-  if (role === "runner"){
-    const slots = [0,1,2,3].map(i => st.entry[i] != null
-      ? `<div class="slot filled">${p.pad[st.entry[i]].g}</div>` : `<div class="slot"></div>`).join("");
-    const keys = p.pad.map((g, i) =>
-      `<button class="key ${flashIdx === i ? "bad" : ""}" data-act="press" data-i="${i}">${g.g}</button>`).join("");
-    return `<div class="stage-title">DOOR 1 — SYMBOL LOCK</div>
-      <div class="stage-desc">Four symbols, in order. You cannot read the code from here: <b style="color:#ffb454">${esc(partnerName("runner"))}</b> has the sequence sheet. Describe each symbol out loud and press what they tell you.</div>
-      <div class="slots">${slots}</div>
-      <div class="pad">${keys}</div>
-      <div class="hintline">One wrong symbol clears the whole entry. Read the shapes carefully — some of them look alike.</div>`;
+/* ---------------- stage panels ---------------- */
+function mineHtml(st, s){
+  const p = s === "A" ? app.puzA : app.puzB;
+  const ent = s === "A" ? st.ea : st.eb;
+  const stage = st.stage;
+  if (stage === 0){
+    const slots = [0,1,2,3].map(i => ent[i] != null ? `<div class="slot filled">${p.keypad.pad[ent[i]].g}</div>` : `<div class="slot"></div>`).join("");
+    const flash = (Date.now() - (s === "A" ? st.wa : st.wb) < 900) ? (s === "A" ? st.wia : st.wib) : -1;
+    const keys = p.keypad.pad.map((g, i) => `<button class="key ${flash === i ? "bad" : ""}" data-act="press" data-i="${i}">${g.g}</button>`).join("");
+    return `<div class="stage-title">SYMBOL LOCK</div>
+      <div class="stage-desc">Four symbols open your door. You cannot read the code: it is on your partner's screen.</div>
+      <div class="minislots">${slots}</div>
+      <div class="minipad">${keys}</div>
+      <div class="hintline">One wrong symbol clears the entry.</div>`;
   }
-  const seq = p.code.map((g, i) =>
-    `<div class="seqitem"><span class="n">${ordinal(i + 1).toUpperCase()}</span><span class="v">${g.n} ${g.g}</span></div>`).join("");
-  const legend = p.pad.map(g => `<div class="lg"><span class="g">${g.g}</span>${g.n}</div>`).join("");
-  return `<div class="stage-title">DOOR 1 — SEQUENCE SHEET</div>
-    <div class="stage-desc">This is the code for the door <b style="color:#4fe0c0">${esc(partnerName("arch"))}</b> is standing at. Read it out in order, and describe the shape of each symbol: they can only see the keypad.</div>
-    <div class="sheet">
-      <h3>THE CODE</h3>
-      <div class="seq">${seq}</div>
-      <h3 style="margin-top:16px">SYMBOL REFERENCE</h3>
-      <div class="legend">${legend}</div>
-    </div>
-    <div class="hintline">You cannot press anything. If they press a wrong symbol the entry resets, so go one at a time and wait for them to confirm.</div>`;
-}
-
-function stage1(role){
-  const b = app.puz.breakers, st = app.st;
-  if (role === "runner"){
+  if (stage === 1){
+    const b = p.breakers;
     const leds = [0,1,2,3,4,5].map(i => `<div class="led ${i < b.leds ? "on" : ""}"></div>`).join("");
-    const brk = b.colors.map((c, i) => {
-      const wrong = Date.now() - st.flipAt < 900 && st.flipIdx === i;
-      return `<div class="brk ${wrong ? "off" : ""}">
+    const fa = s === "A" ? st.fla : st.flb;
+    const fi = s === "A" ? st.flia : st.flib;
+    const brk = b.colors.map((c, i) => `<div class="brk ${Date.now() - fa < 900 && fi === i ? "off" : ""}">
         <div class="idx">${ordinal(i + 1).toUpperCase()}</div>
         <div class="col" style="color:${CCOLOR[c]}">${c}</div>
-        <div class="sw ${wrong ? "down" : ""}"></div>
-        <button data-act="flip" data-i="${i}">FLIP</button>
-      </div>`;
-    }).join("");
-    return `<div class="stage-title">DOOR 2 — BREAKER PANEL</div>
-      <div class="stage-desc">One breaker opens the door and five of them hurt. <b style="color:#ffb454">${esc(partnerName("runner"))}</b> has the panel manual, but the rules ask questions only you can answer: read the panel out loud.</div>
-      <div class="panel-box">
-        <div class="serial mono">${esc(b.serial)}</div>
-        <div class="ord">INDICATOR LIGHTS</div>
-        <div class="leds">${leds}</div>
+        <button data-act="flip" data-i="${i}">FLIP</button></div>`).join("");
+    return `<div class="stage-title">BREAKER PANEL</div>
+      <div class="stage-desc">One breaker opens your door. The rules for your panel are on your partner's screen.</div>
+      <div class="panel-box" style="padding:10px">
+        <div class="serial mono" style="font-size:12px">${esc(b.serial)}</div>
+        <div class="ord">INDICATOR LIGHTS</div><div class="leds">${leds}</div>
       </div>
-      <div class="breakers">${brk}</div>
-      <div class="hintline">Six breakers, left to right. Tell your partner the colours and the serial exactly.</div>`;
+      <div class="breakers" style="gap:7px">${brk}</div>`;
   }
-  const rules = b.rules.map((r, i) =>
-    `<div class="rule"><span class="n">${i + 1}.</span><span>If ${r.cond}, ${r.act}.</span></div>`).join("");
-  return `<div class="stage-title">DOOR 2 — PANEL MANUAL</div>
-    <div class="stage-desc">Four rules for the breaker panel. Only one of them is true for the panel in front of <b style="color:#4fe0c0">${esc(partnerName("arch"))}</b>. Ask them what you need to know.</div>
-    <div class="rules">${rules}</div>
-    <div class="hintline">You cannot see the panel. Colours, the serial number, the lit lights — all of that has to come from them.</div>`;
-}
-
-function stage2(role){
-  const v = app.puz.valves, st = app.st;
-  const names = { r: "RED", b: "BLUE", g: "GREEN", y: "YELLOW" };
-  const open = v.test.every(f => f(st.valves));
-  if (role === "runner"){
-    const valves = ["r","b","g","y"].map(k => `
-      <div class="valve ${k}">
-        <div class="vn">${names[k]}</div>
-        <div class="vv">${st.valves[k]}</div>
-        <div class="vb">
-          <button data-act="valve" data-c="${k}" data-d="-1">−</button>
-          <button data-act="valve" data-c="${k}" data-d="1">+</button>
-        </div>
-      </div>`).join("");
-    return `<div class="stage-title">DOOR 3 — PRESSURE VALVES</div>
-      <div class="stage-desc">Four valves, one correct setting. The rules are on <b style="color:#ffb454">${esc(partnerName("runner"))}</b>'s side, not yours: tell them the numbers, they tell you where to set each one.</div>
-      <div class="valves">${valves}</div>
-      <div class="hintline" style="margin-top:16px">${open ? `<span class="status-open">● PRESSURE CORRECT — DOOR OPENING</span>` : `<span class="status-lock">● PRESSURE WRONG — DOOR SEALED</span>`}</div>`;
+  if (stage === 2){
+    const v = s === "A" ? st.va : st.vb;
+    const names = { r: "RED", b: "BLUE", g: "GREEN", y: "YELLOW" };
+    const open = p.valves.test.every(f => f(v));
+    const valves = ["r","b","g","y"].map(k => `<div class="valve ${k}">
+        <div class="vn">${names[k]}</div><div class="vv">${v[k]}</div>
+        <div class="vb"><button data-act="valve" data-c="${k}" data-d="-1">-</button><button data-act="valve" data-c="${k}" data-d="1">+</button></div></div>`).join("");
+    return `<div class="stage-title">PRESSURE VALVES</div>
+      <div class="stage-desc">Four valves, one setting. The rules for your valves are on your partner's screen.</div>
+      <div class="valves compact" style="gap:8px">${valves}</div>
+      <div class="hintline" style="margin-top:14px">${open ? `<span class="status-open">PRESSURE CORRECT</span>` : `<span class="status-lock">PRESSURE WRONG</span>`}</div>`;
   }
-  const cons = v.cons.map(c => `<li>— ${esc(c)}</li>`).join("");
-  return `<div class="stage-title">DOOR 3 — VALVE RULES</div>
-    <div class="stage-desc">These rules set the four valves <b style="color:#4fe0c0">${esc(partnerName("arch"))}</b> is standing in front of. They can only see the numbers, so ask for them and work it out together.</div>
-    <div class="sheet">
-      <h3>ALL OF THESE MUST BE TRUE</h3>
-      <ul class="constraints">${cons}</ul>
-    </div>
-    <div class="hintline">The valves run from 0 to 9 and wrap around. There is exactly one correct setting.</div>`;
-}
-
-function stage3(role){
-  const m = app.puz.maze, st = app.st;
-  const pos = st.pos || { x: m.start.x, y: m.start.y };
-  if (role === "runner"){
-    const here = m.labelAt[m.key(pos.x, pos.y)];
-    const cells = [];
+  if (stage === 3){
+    const m = p.maze;
+    let pos = s === "A" ? st.pa : st.pb;
+    if (pos == null || pos < 0) pos = m.start.y * 5 + m.start.x;
+    const x = pos % 5, y = Math.floor(pos / 5);
+    const here = (x === m.exit.x && y === m.exit.y) ? "THE EXIT" : m.labelAt[m.key(x, y)];
     const mk = (d, label) => {
-      const ok = m.open[m.key(pos.x, pos.y)][d];
+      const ok = m.open[m.key(x, y)][d];
       return `<button class="dir ${ok ? "" : "blocked"}" ${ok ? `data-act="move" data-d="${d}"` : "disabled"}>${label}</button>`;
     };
-    cells.push(`<div></div>${mk("N", "▲")}<div></div>`);
-    cells.push(`${mk("W", "◀")}<div class="here">${esc(here)}</div>${mk("E", "▶")}`);
-    cells.push(`<div></div>${mk("S", "▼")}<div></div>`);
-    return `<div class="stage-title">DOOR 4 — THE MAZE</div>
-      <div class="stage-desc">You are walking the maze. <b style="color:#ffb454">${esc(partnerName("runner"))}</b> has the map and can see where you are. Tell them the name of your room and move where they say.</div>
-      <div class="compass">${cells.join("")}</div>
-      <div class="hintline" style="text-align:center">Room: <b style="color:#ffb454">${esc(here)}</b> · steps taken: ${st.moves || 0}</div>`;
+    return `<div class="stage-title">THE MAZE</div>
+      <div class="stage-desc">Walk your maze. The map of your room is on your partner's screen: tell them where you are and they will walk you out.</div>
+      <div class="compass">${`<div></div>${mk("N","&#9650;")}<div></div>`}${`${mk("W","&#9664;")}<div class="here">${esc(here)}</div>${mk("E","&#9654;")}`}${`<div></div>${mk("S","&#9660;")}<div></div>`}</div>
+      <div class="hintline" style="text-align:center">Room: <b style="color:#ffb454">${esc(here)}</b></div>`;
   }
-  const N = m.N;
-  const cells = [];
-  for (let y = 0; y < N; y++){
-    for (let x = 0; x < N; x++){
-      const k = m.key(x, y);
-      const label = m.labelAt[k];
-      const isMe = x === pos.x && y === pos.y;
-      const isExit = x === m.exit.x && y === m.exit.y;
-      const onPath = m.path.some(p => p[0] === x && p[1] === y);
-      const o = m.open[k];
-      const doors = `<i class="d n ${o.N ? "on" : ""}"></i><i class="d e ${o.E ? "on" : ""}"></i><i class="d s ${o.S ? "on" : ""}"></i><i class="d w ${o.W ? "on" : ""}"></i>`;
-      cells.push(`<div class="cell ${isMe ? "me" : ""} ${isExit ? "exit" : ""} ${onPath && !isMe ? "path" : ""}">${doors}<span>${esc(label)}</span></div>`);
-    }
-  }
-  return `<div class="stage-title">DOOR 4 — THE MAP</div>
-    <div class="stage-desc">This is the maze. The glowing room is <b style="color:#4fe0c0">${esc(partnerName("arch"))}</b>. The green route leads to the exit — guide them along it, room by room.</div>
-    <div class="maze" style="grid-template-columns:repeat(${N},64px)">${cells.join("")}</div>
-    <div class="hintline">The small marks on each room are its doors. If they take a wrong turn, you can see it happen.</div>`;
-}
-
-function stage4(role){
-  const st = app.st;
-  const mine = st.hold[role], theirs = st.hold[otherRole(role)];
-  const r = role || "runner";
-  return `<div class="stage-title">THE EXIT — TWO HANDS</div>
-    <div class="stage-desc">The last door has two release levers, one on each side. They only turn together: you both have to hold at the same moment, and keep holding.</div>
+  const mine = s === "A" ? st.ha : st.hb;
+  const theirs = s === "A" ? st.hb : st.ha;
+  return `<div class="stage-title">THE EXIT</div>
+    <div class="stage-desc">Two levers, one on each side of the last door. Hold yours while they hold theirs.</div>
     <div class="holdwrap">
       <button class="holdbtn ${mine ? "on" : ""}" data-hold="1">${mine ? "HOLDING" : "HOLD"}<small>YOUR LEVER</small></button>
-      <div class="holdbtn ${theirs ? "on" : ""}">${theirs ? "HOLDING" : "WAITING"}<small>${esc(partnerName(r))}'S LEVER</small></div>
+      <div class="holdbtn ${theirs ? "on" : ""}">${theirs ? "HOLDING" : "WAITING"}<small>THEIR LEVER</small></div>
     </div>
-    <div class="bar"><i id="holdbar"></i></div>
-    <div class="hintline" style="text-align:center">Count it down together. Two full seconds, both hands.</div>`;
+    <div class="bar"><i id="holdbar"></i></div>`;
+}
+
+function theirsHtml(st, s){
+  const o = otherSeat(s);
+  const p = o === "A" ? app.puzA : app.puzB;
+  const stage = st.stage;
+  if (stage === 0){
+    const seq = p.keypad.code.map((g, i) => `<div class="seqitem"><span class="n">${ordinal(i + 1).toUpperCase()}</span><span class="v">${g.n} ${g.g}</span></div>`).join("");
+    const legend = p.keypad.pad.map(g => `<div class="lg"><span class="g">${g.g}</span>${g.n}</div>`).join("");
+    return `<div class="stage-title">SEQUENCE SHEET</div>
+      <div class="stage-desc">This opens their door, not yours. Read it out in order and describe each shape.</div>
+      <div class="sheet"><h3>THEIR CODE</h3><div class="seq">${seq}</div>
+      <h3 style="margin-top:14px">SYMBOL REFERENCE</h3><div class="legend">${legend}</div></div>`;
+  }
+  if (stage === 1){
+    const rules = p.breakers.rules.map((r, i) => `<div class="rule"><span class="n">${i + 1}.</span><span>If ${r.cond}, ${r.act}.</span></div>`).join("");
+    return `<div class="stage-title">THEIR PANEL MANUAL</div>
+      <div class="stage-desc">Only one of these four rules is true for the panel in their room. Ask them the questions.</div>
+      <div class="rules">${rules}</div>`;
+  }
+  if (stage === 2){
+    const cons = p.valves.cons.map(c => `<li>- ${esc(c)}</li>`).join("");
+    return `<div class="stage-title">THEIR VALVE RULES</div>
+      <div class="stage-desc">All of these must be true on their valves. They can only see the numbers, so ask for them.</div>
+      <div class="sheet"><h3>ALL OF THESE MUST BE TRUE</h3><ul class="constraints">${cons}</ul></div>`;
+  }
+  if (stage === 3){
+    const m = p.maze;
+    let pos = o === "A" ? st.pa : st.pb;
+    if (pos == null || pos < 0) pos = m.start.y * 5 + m.start.x;
+    const px = pos % 5, py = Math.floor(pos / 5);
+    const cells = [];
+    for (let y = 0; y < 5; y++) for (let x = 0; x < 5; x++){
+      const k = m.key(x, y);
+      const isMe = x === px && y === py;
+      const isExit = x === m.exit.x && y === m.exit.y;
+      const onPath = m.path.some(q => q[0] === x && q[1] === y);
+      const op = m.open[k];
+      const doors = `<i class="d n ${op.N ? "on" : ""}"></i><i class="d e ${op.E ? "on" : ""}"></i><i class="d s ${op.S ? "on" : ""}"></i><i class="d w ${op.W ? "on" : ""}"></i>`;
+      cells.push(`<div class="cell ${isMe ? "me" : ""} ${isExit ? "exit" : ""} ${onPath && !isMe ? "path" : ""}">${doors}<span>${esc(m.labelAt[k])}</span></div>`);
+    }
+    return `<div class="stage-title">THEIR MAP</div>
+      <div class="stage-desc">This is their room, not yours. The amber room is where they are standing. Walk them along the green route to the exit.</div>
+      <div class="maze2" style="grid-template-columns:repeat(5,44px)">${cells.join("")}</div>`;
+  }
+  const theirs = o === "A" ? st.ha : st.hb;
+  return `<div class="stage-title">THEIR LEVER</div>
+    <div class="stage-desc">They hold theirs. You hold yours. Both hands, two full seconds.</div>
+    <div class="holdwrap"><div class="holdbtn ${theirs ? "on" : ""}">${theirs ? "HOLDING" : "WAITING"}<small>THEIR LEVER</small></div></div>`;
 }
 
 function renderChat(){
   const log = $("#chatlog");
   if (!log) return;
-  log.innerHTML = app.chat.map(m => m.sys
-    ? `<div class="sys">${esc(m.text)}</div>`
-    : `<div class="m ${m.me ? "me" : ""}"><b>${esc(m.who)}</b> ${esc(m.text)}</div>`).join("");
+  log.innerHTML = app.chat.map(m => m.sys ? `<div class="sys">${esc(m.text)}</div>` : `<div class="m ${m.me ? "me" : ""}"><b>${esc(m.who)}</b> ${esc(m.text)}</div>`).join("");
   log.scrollTop = log.scrollHeight;
 }
 
-/* ------------------------------ input wiring ------------------------------ */
+/* ---------------- input ---------------- */
 document.addEventListener("click", (e) => {
   const el = e.target.closest("[data-act]");
   if (!el) return;
   const a = el.getAttribute("data-act");
-  if (a === "pickrole"){
-    app.me.role = el.getAttribute("data-r");
-    render();
-  } else if (a === "create"){
+  if (a === "pickseat"){ app.me.seat = el.getAttribute("data-s"); render(); }
+  else if (a === "create"){
     const nm = ($("#namein") && $("#namein").value.trim()) || "Player";
-    app.me.name = nm.slice(0, 14);
-    createRoom(app.me.role);
+    app.me.name = nm.slice(0, 14); createRoom(app.me.seat);
   } else if (a === "join"){
     const nm = ($("#namein") && $("#namein").value.trim()) || "Player";
     const code = ($("#codein") && $("#codein").value.trim()) || "";
     app.me.name = nm.slice(0, 14);
     if (code.replace(/[^A-Za-z0-9]/g, "").length < 4){ toast("Type the 5-letter room code first"); return; }
     joinRoom(code);
-  } else if (a === "leave"){
-    leaveRoom();
-  } else if (a === "copy"){
-    const txt = app.code;
-    const done = () => toast("Room code copied: " + txt);
-    if (navigator.clipboard && navigator.clipboard.writeText){
-      navigator.clipboard.writeText(txt).then(done).catch(() => toast("Room code: " + txt));
-    } else toast("Room code: " + txt);
-  } else if (a === "press"){
-    act({ k: "press", i: parseInt(el.getAttribute("data-i"), 10) });
-  } else if (a === "flip"){
-    act({ k: "flip", i: parseInt(el.getAttribute("data-i"), 10) });
-  } else if (a === "valve"){
-    act({ k: "valve", c: el.getAttribute("data-c"), d: parseInt(el.getAttribute("data-d"), 10) });
-  } else if (a === "move"){
-    act({ k: "move", d: el.getAttribute("data-d") });
-  } else if (a === "swap"){
-    act({ k: "swap" });
-  } else if (a === "restart"){
-    if (isHost()) restartRoom();
-  } else if (a === "devswap"){
-    app.swapView = !app.swapView; render();
-  } else if (a === "sendchat"){
-    sendChat();
   }
+  else if (a === "leave") leaveRoom();
+  else if (a === "copy"){
+    const done = () => toast("Room code copied: " + app.code);
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(app.code).then(done).catch(() => toast("Room code: " + app.code));
+    else toast("Room code: " + app.code);
+  }
+  else if (a === "press") act({ k: "press", i: parseInt(el.getAttribute("data-i"), 10) });
+  else if (a === "flip") act({ k: "flip", i: parseInt(el.getAttribute("data-i"), 10) });
+  else if (a === "valve") act({ k: "valve", c: el.getAttribute("data-c"), d: parseInt(el.getAttribute("data-d"), 10) });
+  else if (a === "move") act({ k: "move", d: el.getAttribute("data-d") });
+  else if (a === "restart"){ if (app.host) restartRoom(); }
+  else if (a === "sendchat") sendChat();
 });
 
 function sendChat(){
-  const el = $("#chatin");
-  if (!el) return;
-  const txt = (el.value || "").trim();
-  if (!txt) return;
+  const el = $("#chatin"); if (!el) return;
+  const txt = (el.value || "").trim(); if (!txt) return;
   el.value = "";
   app.chat.push({ who: app.me.name || "You", text: txt, me: true });
   send({ t: "c", m: txt, name: app.me.name || "Partner", id: app.me.id });
@@ -1340,33 +1182,30 @@ function holdStart(e){
   if (!el) return;
   e.preventDefault();
   holdingNow = true;
-  act({ k: "hold", v: true, r: myRole() });
+  act({ k: "hold", v: true });
   el.classList.add("on");
 }
 function holdEnd(){
   if (!holdingNow) return;
   holdingNow = false;
-  act({ k: "hold", v: false, r: myRole() });
+  act({ k: "hold", v: false });
   const el = document.querySelector("[data-hold]");
   if (el) el.classList.remove("on");
 }
 document.addEventListener("pointerdown", holdStart);
 document.addEventListener("pointerup", holdEnd);
 document.addEventListener("pointercancel", holdEnd);
-window.addEventListener("blur", () => {
-  if (app.st && app.st.stage === 4) act({ k: "hold", v: false, r: myRole() });
-});
+window.addEventListener("blur", () => { if (app.st && app.st.stage === 4) act({ k: "hold", v: false }); });
 
 function leaveRoom(){
   send({ t: "x", id: app.me.id });
   if (app.link){ app.link.stop(); app.link = null; }
   clearInterval(helloTimer); clearInterval(hostTick);
-  app.st = null; app.puz = null; app.code = ""; app.host = false; app.view = "lobby";
-  app.chat = []; app.conn = "off";
+  app.st = null; app.puzA = app.puzB = null; app.code = ""; app.host = false;
+  app.view = "lobby"; app.chat = []; app.conn = "off";
   render();
 }
 
-/* ------------------------------ boot ------------------------------ */
 (function boot(){
   const q = new URLSearchParams(location.search);
   app.dev = q.has("dev");
