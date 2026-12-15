@@ -148,6 +148,12 @@ input[type=text]:focus{border-color:var(--amber-d); box-shadow:0 0 0 3px rgba(25
 .constraints{list-style:none; padding:0; margin:10px 0 0}
 .constraints li{font-size:12.5px; color:#c8f5e8; padding:8px 0; border-bottom:1px dashed #123029; line-height:1.5}
 .constraints li:last-child{border-bottom:none}
+.brk.bad{border-color:var(--red); box-shadow:0 0 14px rgba(255,90,90,.35)}
+.brk.bad .idx{color:#ff8a8a}
+.minimap{display:grid; grid-template-columns:repeat(5,12px); gap:4px; justify-content:center; margin:10px auto 6px}
+.minimap i{width:12px; height:12px; border-radius:3px; background:#1b242c; border:1px solid #2b3945; display:block}
+.minimap i.on{background:var(--amber); border-color:var(--amber); box-shadow:0 0 8px rgba(255,180,84,.6)}
+.side{max-height:calc(100vh - 110px); overflow-y:auto; padding-right:2px}
 .status-open{color:var(--green); font-size:12px; letter-spacing:.16em}
 .status-lock{color:#f0a0a0; font-size:12px; letter-spacing:.16em}
 
@@ -477,10 +483,11 @@ function genBreakers(rnd){
   const pairs = (() => { const m = {}; colors.forEach(c => m[c] = (m[c] || 0) + 1); return m; })();
   const hasPair = Object.keys(pairs).some(k => pairs[k] === 2);
 
+  const nRed = cnt("RED") > 0 ? cnt("RED") : 1;
   const conds = [
     { txt: "the last digit of the serial number is even", ok: lastDigit % 2 === 0 },
     { txt: "the last digit of the serial number is 5 or higher", ok: lastDigit >= 5 },
-    { txt: "exactly " + Math.max(1, cnt("RED")) + " breakers are RED", ok: cnt("RED") >= 1 },
+    { txt: "exactly " + nRed + (nRed === 1 ? " breaker is RED" : " breakers are RED"), ok: cnt("RED") === nRed },
     { txt: "there are more BLUE breakers than GREEN breakers", ok: cnt("BLUE") > cnt("GREEN") },
     { txt: "the leftmost breaker is WHITE", ok: colors[0] === "WHITE" },
     { txt: "at least two breakers share the same color", ok: hasPair },
@@ -498,11 +505,6 @@ function genBreakers(rnd){
     for (let k = 1; k <= n; k++){
       let seen = 0;
       for (let i = 0; i < 6; i++){ if (colors[i] === c){ seen++; if (seen === k){ outcomes.push({ txt: "flip the " + ordinal(k) + " " + c + " breaker from the left", idx: i }); break; } } }
-    }
-    if (n > 0){
-      let lastIdx = -1;
-      for (let i = 0; i < 6; i++) if (colors[i] === c) lastIdx = i;
-      outcomes.push({ txt: "flip the last " + c + " breaker", idx: lastIdx });
     }
   });
   const trueOutcomes = outcomes.filter(o => o.idx === target);
@@ -640,12 +642,269 @@ function buildRoom(seed, code){
 }
 
 
+/* ---------------- language ---------------- */
+let LANG = "en";
+try { LANG = sessionStorage.getItem("sr_lang") || "en"; } catch(e){ LANG = "en"; }
+
+const AR_TEXT = {
+  "TWO PLAYERS - TWO ROOMS - NO WAY OUT ALONE": "لاعبين - أوضتين - مفيش خروج لوحدك",
+  "TWO ROOMS - ONE WAY OUT": "أوضتين - طريق واحد للخروج",
+  "You are each locked in your own room of the same maze. Your own door needs something only your partner can see, and their door needs something only you can see. Nobody gets out until both doors are open.":
+    "كل واحد فيكم مقفول في أوضة لوحده جوه نفس المتاهة. بابك محتاج حاجة شريكك بس اللي شايفها، وبابه محتاج حاجة إنت بس اللي شايفها. محدش هيخرج غير لما البابين يتفتحوا.",
+  "YOUR NAME": "اسمك",
+  "e.g. Ahmed": "مثلا أحمد",
+  "The first one in is Player A, the one who joins is Player B. It makes no difference: both rooms work the same way.":
+    "أول واحد يدخل يبقى اللاعب A، واللي يجي بعده يبقى اللاعب B. مفيش فرق: الأوضتين شغالين بنفس الطريقة.",
+  "CREATE ROOM": "اعمل أوضة",
+  "You will get a 5-letter room code. Read it to your partner so they can join you.":
+    "هيطلعلك كود من 5 حروف. اقراه لشريكك علشان يدخل معاك.",
+  "JOINING SOMEONE? TYPE THEIR 5-LETTER CODE": "بتدخل على حد؟ اكتب الكود بتاعه (5 حروف)",
+  "JOIN ROOM": "ادخل الأوضة",
+  "Both of you open this same page in Chrome, whether that is a link or a file you were sent. Each of you needs an internet connection.":
+    "الاتنين تفتحوا نفس الصفحة دي على كروم، سواء لينك أو ملف وصللك. كل واحد محتاج نت.",
+  "HOW IT WORKS": "إزاي بتشتغل",
+  "Every door exists twice: once in your room, once in theirs. Your screen shows your own lock on the left, and the sheet that opens <b>their</b> lock on the right.":
+    "كل باب موجود مرتين: مرة في أوضتك ومرة في أوضته. الشاشة بتاعتك فيها القفل بتاعك، وجنبها الورقة اللي بتفتح القفل <b>بتاعه</b>.",
+  "So you both solve and you both help: you press what they read to you, and you read what they have to press. A door only opens when both rooms are through it.":
+    "يعني إنتوا الاتنين بتحلوا وبتساعدوا: إنت بتدوس على اللي هو بيقراه عليك، وبتقرا عليه اللي هو لازم يدوس عليه. الباب بيتفتح بس لما الأوضتين يعدوه.",
+  "Call each other before you start. The game has a small text box, but it is built to be played out loud.":
+    "اتكلموا مع بعض قبل ما تبدأوا. فيه خانة كتابة صغيرة، بس اللعبة معمولة تتلعب بالكلام.",
+  "BEFORE YOU START": "قبل ما تبدأ",
+  "Five doors. Nothing to install, no account, no cost.": "خمس أبواب. مفيش تحميل ولا حساب ولا فلوس.",
+  "The clock starts when you are both in the room. There is no way to lose.": "الوقت بيبدأ لما الاتنين يبقوا جوه. مفيش خسارة.",
+  "SPLITROOM": "سبليت روم",
+  "ROOM": "أوضة",
+  "COPY": "انسخ",
+  "RELAY OK": "الاتصال تمام",
+  "CONNECTING...": "بيتصل...",
+  "RECONNECTING...": "بيعيد الاتصال...",
+  "PARTNER: ONLINE": "شريكك: موجود",
+  "PARTNER: NOT HERE YET": "شريكك: لسه مجاش",
+  "WAITING FOR THE ROOM": "مستنيين الأوضة",
+  "BACK": "رجوع",
+  "BOTH ROOMS OPEN": "الأوضتين اتفتحوا",
+  "Two doors, two keys, one way out. Whatever was chasing you is still in there.":
+    "بابين ومفتاحين وطريق واحد للخروج. اللي كان بيجري وراكم لسه جوه.",
+  "TIME": "الوقت",
+  "WRONG BREAKERS": "قواطع غلط",
+  "STEPS": "خطوات",
+  "NEW MAZE": "متاهة جديدة",
+  "BACK TO START": "ارجع للبداية",
+  "YOU ARE PLAYER A": "إنت اللاعب A",
+  "YOU ARE PLAYER B": "إنت اللاعب B",
+  "YOUR ROOM": "أوضتك",
+  "you press, you turn": "إنت اللي بتدوس وبتلف",
+  "THEIR ROOM": "أوضته",
+  "CLEARED": "خلصت",
+  "PARTNER": "شريكك",
+  "PLAYER A": "اللاعب A",
+  "PLAYER B": "اللاعب B",
+  "empty seat": "مقعد فاضي",
+  "Connected.": "متصل.",
+  "Not answering. Ask them to keep the page open.": "مش بيرد. قوله يسيب الصفحة مفتوحة.",
+  "CHAT": "الشات",
+  "type... (use your voice call)": "اكتب... (الأحسن تتكلموا)",
+  "SEND": "ابعت",
+  "VOICE": "الصوت",
+  "LEAVE": "اخرج",
+  "Mic off. Voice is optional: the text box works on its own.": "المايك مقفول. الصوت اختياري، والكتابة شغالة لوحدها.",
+  "Asking Chrome for the microphone...": "بنطلب المايك من كروم...",
+  "TURN ON MIC": "شغل المايك",
+  "MUTE": "اكتم",
+  "UNMUTE": "شغل الصوت",
+  "RECONNECT": "جرب تاني",
+  "SYMBOL LOCK": "قفل الرموز",
+  "BREAKER PANEL": "لوحة القواطع",
+  "PRESSURE VALVES": "محابس الضغط",
+  "THE MAZE": "المتاهة",
+  "THE EXIT": "الخروج",
+  "Four symbols open your door. You cannot read the code: it is on your partner's screen.":
+    "أربع رموز بتفتح بابك. إنت مش شايف الكود، هو عند شريكك على الشاشة.",
+  "One wrong symbol clears the entry.": "رمز غلط بيمسح اللي كتبته كله.",
+  "One breaker opens your door. The rules for your panel are on your partner's screen.":
+    "قاطع واحد بيفتح بابك. قواعد اللوحة بتاعتك عند شريكك على الشاشة.",
+  "INDICATOR LIGHTS": "لمبات البيان",
+  "FLIP": "افصل",
+  "SET THE VALVES FROM THEIR RULES": "اظبط المحابس حسب قواعده",
+  "PRESSURE CORRECT": "الضغط مظبوط",
+  "PRESSURE WRONG": "الضغط غلط",
+  "Four valves, one setting. The rules for your valves are on your partner's screen.":
+    "أربع محابس وظبطة واحدة. قواعد المحابس بتاعتك عند شريكك على الشاشة.",
+  "Walk your maze. The map of your room is on your partner's screen: tell them where you are and they will walk you out.":
+    "امشي في متاهتك. خريطة أوضتك عند شريكك: قوله إنت فين وهو هيوصلك للخروج.",
+  "The dots are the 25 rooms of your maze; the amber one is you.": "النقط دي 25 أوضة في متاهتك، واللي لونه برتقالي هو إنت.",
+  "Two levers, one on each side of the last door. Hold yours while they hold theirs.":
+    "ذراعين، واحد على كل ناحية من الباب الأخير. امسك بتاعك وهو ماسك بتاعه.",
+  "HOLD": "امسك",
+  "HOLDING": "ماسك",
+  "WAITING": "مستني",
+  "YOUR LEVER": "الذراع بتاعك",
+  "THEIR LEVER": "الذراع بتاعه",
+  "SEQUENCE SHEET": "ورقة التسلسل",
+  "This opens their door, not yours. Read it out in order and describe each shape.":
+    "دي بتفتح بابه هو، مش بابك. اقراها بالترتيب ووصفله كل شكل.",
+  "THEIR CODE": "الكود بتاعه",
+  "SYMBOL REFERENCE": "دليل الرموز",
+  "THEIR PANEL MANUAL": "كتالوج لوحته",
+  "Only one of these four rules is true for the panel in their room. Ask them the questions.":
+    "قاعدة واحدة بس من الأربعة دي صح على اللوحة اللي في أوضته. اسأله اللي محتاجه.",
+  "THEIR VALVE RULES": "قواعد محابسه",
+  "All of these must be true on their valves. They can only see the numbers, so ask for them.":
+    "كل ده لازم يتحقق على محابسه. هو شايف الأرقام بس، فاسأله عليها.",
+  "ALL OF THESE MUST BE TRUE": "كل ده لازم يكون صح",
+  "THEIR MAP": "خريطته",
+  "This is their room, not yours. The amber room is where they are standing. Walk them along the green route to the exit.":
+    "دي أوضته هو، مش أوضتك. الأوضة البرتقالي هو واقف فيها. وصله على الطريق الأخضر لحد الخروج.",
+  "The small marks on a room are its doors: top, right, bottom, left. The amber room is where they are now.":
+    "العلامات الصغيرة على كل أوضة دي أبوابها: فوق، يمين، تحت، شمال. الأوضة البرتقالي هو اللي هو فيها دلوقتي.",
+  "They hold theirs. You hold yours. Both hands, two full seconds.": "هو ماسك بتاعه، وإنت امسك بتاعك. الاتنين، ثانيتين كاملين.",
+  "RED": "أحمر",
+  "BLUE": "أزرق",
+  "GREEN": "أخضر",
+  "YELLOW": "أصفر",
+  "WHITE": "أبيض",
+  "MOON": "قمر",
+  "EYE": "عين",
+  "STAR": "نجمة",
+  "TRIANGLE": "مثلث",
+  "CROSS": "صليب",
+  "WAVE": "موجة",
+  "SKULL": "جمجمة",
+  "DIAMOND": "معين",
+  "SPADE": "بستوني",
+  "FLAG": "علم",
+  "KNOT": "عقدة",
+  "SPIRAL": "لولب",
+  "HALF": "نص دايرة",
+  "BOLT": "برق",
+  "ANCHOR": "مرساة",
+  "THE WELL": "البير",
+  "BROKEN LAMP": "لمبة مكسورة",
+  "RED DOOR": "باب أحمر",
+  "COLD PIPE": "ماسورة ساقعة",
+  "STONE FACE": "وش حجري",
+  "OLD SIGN": "لافتة قديمة",
+  "WET FLOOR": "أرض مبلولة",
+  "IRON GATE": "بوابة حديد",
+  "BLUE TILE": "بلاطة زرقاء",
+  "CANDLE": "شمعة",
+  "CRACKED GLASS": "إزاز مشقوق",
+  "RUST PATCH": "أثر صدأ",
+  "DEAD PLANT": "زرعة ميتة",
+  "FUSE BOX": "علبة فيوزات",
+  "SAND PILE": "كومة رمل",
+  "WIRE BUNDLE": "ضفيرة سلك",
+  "TALL MIRROR": "مراية طويلة",
+  "PAINTED HAND": "إيد مرسومة",
+  "WATER STAINS": "بقع مية",
+  "SMALL ALCOVE": "تجويف صغير",
+  "BRASS PLATE": "لوح نحاس",
+  "LOOSE BRICK": "طوبة سايبة",
+  "COIL OF ROPE": "لفة حبل",
+  "GREY BENCH": "دكة رمادي",
+  "MOSS PATCH": "أثر طحالب"
+};
+
+const AR_ORD = ["الأول", "التاني", "التالت", "الرابع", "الخامس", "السادس", "السابع"];
+
+function isAr(){ return LANG === "ar"; }
+function t(en){ return isAr() && AR_TEXT[en] ? AR_TEXT[en] : en; }
+
+function tr(html){
+  if (!isAr()) return html;
+  let out = html;
+  const keys = Object.keys(AR_TEXT).sort(function(a, b){ return b.length - a.length; });
+  for (let i = 0; i < keys.length; i++) out = out.split(keys[i]).join(AR_TEXT[keys[i]]);
+  return out;
+}
+
+function arCond(c){
+  if (AR_TEXT[c]) return AR_TEXT[c];
+  let m = c.match(/^exactly (\d+) breakers? (?:is|are) RED$/);
+  if (m) return "فيه بالظبط " + m[1] + " قاطع أحمر";
+  if (m = c.match(/^more than (\d+) indicator lights are lit$/)) return "أكتر من " + m[1] + " لمبة منورة";
+  if (m = c.match(/^fewer than (\d+) indicator lights are lit$/)) return "أقل من " + m[1] + " لمبة منورة";
+  return c;
+}
+const AR_ORD_P = ["أول", "تاني", "تالت", "رابع", "خامس", "سادس", "سابع"];
+function arAct(a){
+  let m = a.match(/^flip the (\d+)(?:st|nd|rd|th) (RED|BLUE|GREEN|WHITE|YELLOW) breaker from the left$/);
+  if (m) return "افصل " + AR_ORD_P[parseInt(m[1], 10) - 1] + " قاطع " + AR_TEXT[m[2]] + " من الشمال";
+  m = a.match(/^flip the (\d+)(?:st|nd|rd|th) breaker from the left$/);
+  if (m) return "افصل " + AR_ORD_P[parseInt(m[1], 10) - 1] + " قاطع من الشمال";
+  return a;
+}
+function arCons(c){
+  let m;
+  if (m = c.match(/^the four numbers add up to (\d+)$/)) return "الأربع أرقام مجموعهم " + m[1];
+  if (m = c.match(/^RED plus BLUE equals (\d+)$/)) return "الأحمر + الأزرق يساوي " + m[1];
+  if (m = c.match(/^GREEN plus YELLOW equals (\d+)$/)) return "الأخضر + الأصفر يساوي " + m[1];
+  if (m = c.match(/^the highest number on the panel is (\d+)$/)) return "أكبر رقم على اللوحة هو " + m[1];
+  if (m = c.match(/^the lowest number on the panel is (\d+)$/)) return "أصغر رقم على اللوحة هو " + m[1];
+  if (m = c.match(/^YELLOW is exactly (\d+) higher than GREEN$/)) return "الأصفر أعلى من الأخضر بـ " + m[1];
+  if (m = c.match(/^BLUE plus GREEN equals (\d+)$/)) return "الأزرق + الأخضر يساوي " + m[1];
+  if (m = c.match(/^RED plus YELLOW equals (\d+)$/)) return "الأحمر + الأصفر يساوي " + m[1];
+  if (c === "RED is higher than GREEN") return "الأحمر أعلى من الأخضر";
+  if (c === "BLUE is lower than YELLOW") return "الأزرق أقل من الأصفر";
+  if (c === "GREEN is an even number") return "الأخضر رقم زوجي";
+  if (c === "RED is an odd number") return "الأحمر رقم فردي";
+  if (c === "no two valves may show the same number") return "مفيش محبسين بنفس الرقم";
+  return c;
+}
+
+
+Object.assign(AR_TEXT, {
+  " - with ": " - مع ",
+  " - waiting for a partner": " - مستني شريكك",
+  "DOOR ": "باب ",
+  " OF 5 - ": " من 5 - ",
+  "Relay: ": "الاتصال: ",
+  "Wrong flips: ": "قواطع غلط: ",
+  "That one sparked. ": "القاطع ده عمل شرارة. ",
+  "You are in ": "إنت في ",
+  " - step ": " - خطوة ",
+  "Their mic is on.": "المايك بتاعه شغال.",
+  "Their mic is off.": "المايك بتاعه مقفول.",
+  " Voice goes straight between your two browsers (WebRTC, free public STUN). If one of you is behind a strict network the audio may not connect; the text box always does.":
+    " الصوت بيمشي على طول بين المتصفحين بتوعكم (WebRTC و STUN مجاني). لو واحد فيكم ورا شبكة مقفولة ممكن الصوت ميوصلش، لكن الشات بيوصل دايما.",
+  "Connected. Your mic is live. Waiting for their audio.": "متصل. المايك بتاعك شغال، مستنيين صوته.",
+  "Voice live. You are on.": "الصوت شغال. إنت مسموع.",
+  "Voice live. You are muted.": "الصوت شغال. إنت مكتوم.",
+  "Connected. Your mic is muted.": "متصل. المايك بتاعك مكتوم.",
+  "Connected. Your mic is off, so they cannot hear you yet.": "متصل. المايك بتاعك مقفول، فهو لسه مش سامعك.",
+  "Voice could not connect": "الصوت مش عارف يتوصل",
+  ". Text chat still works.": ". الشات شغال عادي.",
+  "Looking for room ": "بندور على أوضة "
+});
+
+Object.assign(AR_TEXT, {
+  "the last digit of the serial number is even": "آخر رقم في السيريال زوجي",
+  "the last digit of the serial number is 5 or higher": "آخر رقم في السيريال 5 أو أكبر",
+  "there are more BLUE breakers than GREEN breakers": "القواطع الزرقاء أكتر من الخضراء",
+  "the leftmost breaker is WHITE": "أول قاطع من الشمال أبيض",
+  "at least two breakers share the same color": "فيه على الأقل قاطعين بنفس اللون",
+  "1ST": "الأول", "2ND": "التاني", "3RD": "التالت", "4TH": "الرابع",
+  "5TH": "الخامس", "6TH": "السادس", "7TH": "السابع"
+});
+
+function setLang(l){
+  LANG = l;
+  try { sessionStorage.setItem("sr_lang", l); } catch(e){}
+  document.documentElement.setAttribute("dir", l === "ar" ? "rtl" : "ltr");
+  document.documentElement.setAttribute("lang", l === "ar" ? "ar" : "en");
+  document.body.classList.toggle("ar", l === "ar");
+  render();
+}
+function langToggleHtml(){
+  return `<span class="pill" style="cursor:pointer" data-act="lang"><b>${isAr() ? "EN" : "عربي"}</b></span>`;
+}
+
 /* ============================ v2 app ============================ */
 const app = {
   view: "lobby",
   me: { id: uid(), name: "", seat: "A" },
   code: "", host: false, seed: 0, st: null, puzA: null, puzB: null,
-  link: null, peerLast: 0, peerName: "", peerMic: false, chat: [], dev: false, conn: "off"
+  link: null, peerLast: 0, peerName: "", peerMic: false, seen: { A: 0, B: 0 }, chat: [], codeField: "", dev: false, conn: "off"
 };
 const STAGES = 5;
 
@@ -675,7 +934,7 @@ function newState(code, seed){
     sa: [false,false,false,false], sb: [false,false,false,false],
     ea: [], eb: [], wa: 0, wb: 0, wia: -1, wib: -1,
     fa: 0, fb: 0, fla: 0, flb: 0, flia: -1, flib: -1,
-    va: { r:0,b:0,g:0,y:0 }, vb: { r:0,b:0,g:0,y:0 },
+    va: { r:0,b:0,g:0,y:0 }, vb: { r:0,b:0,g:0,y:0 }, ta: false, tb: false,
     pa: -1, pb: -1, ma: 0, mb: 0,
     ha: false, hb: false, hs: null,
     won: false, wonAt: null
@@ -738,7 +997,7 @@ function hostTickFn(){
     app._pp = Date.now();
     const on = peerOnline();
     pill.className = "pill " + (on ? "ok" : "warn");
-    pill.innerHTML = "<b>" + (on ? "PARTNER ONLINE" : "WAITING FOR PARTNER") + "</b>";
+    pill.innerHTML = "<b>" + t(on ? "PARTNER: ONLINE" : "PARTNER: NOT HERE YET") + "</b>";
   }
 }
 function handleMessage(m){
@@ -748,6 +1007,10 @@ function handleMessage(m){
     case "h":
       app.peerLast = Date.now();
       app.peerName = m.name || "Partner";
+      if (app.st){
+        if (app.st.players.A && app.st.players.A.id === m.id) app.seen.A = Date.now();
+        if (app.st.players.B && app.st.players.B.id === m.id) app.seen.B = Date.now();
+      }
       app.peerMic = !!m.mic;
       if (app.host && app.st && m.id !== app.me.id){
         const P = app.st.players; let changed = false;
@@ -842,6 +1105,7 @@ function hostApply(a, seat){
     const v = seat === "A" ? st.va : st.vb;
     if (["r","b","g","y"].includes(a.c)){
       v[a.c] = (v[a.c] + (a.d > 0 ? 1 : 9)) % 10;
+      if (seat === "A") st.ta = true; else st.tb = true;
       Sfx.click();
       if (p.valves.test.every(f => f(v))) st[sk][2] = true;
       changed = true;
@@ -879,6 +1143,10 @@ function restartRoom(){
   app.chat = [];
   publishState(); render();
 }
+function saveSession(){
+  try { sessionStorage.setItem("sr_sess", JSON.stringify({ id: app.me.id, name: app.me.name, seat: app.me.seat, code: app.code, host: app.host })); } catch(e){}
+}
+function clearSession(){ try { sessionStorage.removeItem("sr_sess"); } catch(e){} }
 function createRoom(seat){
   app.me.seat = seat;
   app.code = randCode(); app.host = true;
@@ -887,12 +1155,14 @@ function createRoom(seat){
   app.st.players[seat] = { id: app.me.id, name: app.me.name };
   buildPuzzles(seed, app.code);
   app.view = "room"; app.chat = [];
+  saveSession();
   connectNet(); startLoops(); render();
 }
 function joinRoom(code){
   app.code = code.toUpperCase().replace(/[^A-Z0-9]/g, "");
   app.host = false; app.st = null; app.puzA = app.puzB = null;
   app.view = "room"; app.chat = [];
+  saveSession();
   connectNet(); startLoops(); render();
 }
 
@@ -903,7 +1173,7 @@ function render(){
   const root = $("#app");
   const aid = document.activeElement ? document.activeElement.id : "";
   const aval = document.activeElement ? document.activeElement.value : "";
-  root.innerHTML = app.view === "lobby" ? lobbyHtml() : roomHtml();
+  root.innerHTML = tr(app.view === "lobby" ? lobbyHtml() : roomHtml());
   if (aid && $("#" + aid)){ $("#" + aid).value = aval || ""; $("#" + aid).focus(); }
   renderChat();
 }
@@ -912,27 +1182,20 @@ function lobbyHtml(){
   return `
   <div class="card">
     <div class="lobby-title">SPLITROOM</div>
-    <div class="lobby-sub">TWO PLAYERS - TWO ROOMS - NO WAY OUT ALONE</div>
+    <div class="lobby-sub">TWO PLAYERS - TWO ROOMS - NO WAY OUT ALONE &nbsp; <span style="color:#55636e">v2.2</span> &nbsp; <span style="cursor:pointer;color:#4fe0c0" data-act="lang">${isAr() ? "English" : "عربي"}</span></div>
     <p>You are each locked in your own room of the same maze. Your own door needs something only your partner can see, and their door needs something only you can see. Nobody gets out until both doors are open.</p>
     <div class="grid2" style="margin-top:6px">
       <div>
         <div class="field"><label>YOUR NAME</label>
           <input type="text" id="namein" maxlength="14" placeholder="e.g. Ahmed" value="${esc(app.me.name)}">
         </div>
-        <div class="field"><label>I AM PLAYER</label></div>
-        <div class="rolepick">
-          <button class="rolecard ${app.me.seat === "A" ? "on" : ""}" data-act="pickseat" data-s="A">
-            <b>PLAYER A</b><span>Room A. Your partner reads from Room B's sheet.</span>
-          </button>
-          <button class="rolecard ${app.me.seat === "B" ? "on" : ""}" data-act="pickseat" data-s="B">
-            <b>PLAYER B</b><span>Room B. Your partner reads from Room A's sheet.</span>
-          </button>
-        </div>
+        <div class="note" style="margin-top:2px">The first one in is Player A, the one who joins is Player B. It makes no difference: both rooms work the same way.</div>
         <div class="btnrow"><button class="btn primary" data-act="create">CREATE ROOM</button></div>
+        <div class="note">You will get a 5-letter room code. Read it to your partner so they can join you.</div>
       </div>
       <div>
         <div class="field"><label>JOINING SOMEONE? TYPE THEIR 5-LETTER CODE</label>
-          <input type="text" id="codein" maxlength="5" placeholder="ABC23" style="letter-spacing:.3em; text-transform:uppercase">
+          <input type="text" id="codein" maxlength="5" placeholder="ABC23" value="${esc(app.codeField || "")}" style="letter-spacing:.3em; text-transform:uppercase">
         </div>
         <div class="btnrow"><button class="btn teal" data-act="join">JOIN ROOM</button></div>
         <div class="note">Both of you open this same file on your own computer. One creates a room and reads out the code, the other types it in.</div>
@@ -948,7 +1211,7 @@ function lobbyHtml(){
     </div>
     <div class="card">
       <h2>BEFORE YOU START</h2>
-      <p>Both of you need this file and an internet connection. Double-click it and it opens in your browser.</p>
+      <p>Both of you open the same page in Chrome, whether that is a link or a file you were sent. Each of you needs an internet connection.</p>
       <p>Five doors. Nothing to install, no account, no cost.</p>
       <p>The clock starts when you are both in the room. There is no way to lose.</p>
     </div>
@@ -962,7 +1225,7 @@ function roomHtml(){
     const now = st && i === st.stage;
     return `<div class="dot ${done ? "done" : now ? "now" : ""}"></div>`;
   }).join("");
-  const connPill = app.conn === "on" ? `<span class="pill ok"><b>CONNECTED</b></span>` : app.conn === "connecting" ? `<span class="pill warn"><b>CONNECTING...</b></span>` : `<span class="pill bad"><b>RECONNECTING...</b></span>`;
+  const connPill = app.conn === "on" ? `<span class="pill ok"><b>RELAY OK</b></span>` : app.conn === "connecting" ? `<span class="pill warn"><b>CONNECTING...</b></span>` : `<span class="pill bad"><b>RECONNECTING...</b></span>`;
   let body;
   if (!st){
     body = `<div class="card" style="text-align:center;padding:48px 20px">
@@ -978,7 +1241,7 @@ function roomHtml(){
       <div class="stat"><b>${(st.fa||0)+(st.fb||0)}</b><span>WRONG BREAKERS</span></div>
       <div class="stat"><b>${(st.ma||0)+(st.mb||0)}</b><span>STEPS</span></div></div>
       <div class="btnrow" style="justify-content:center">
-        ${app.host ? `<button class="btn primary" data-act="restart">NEW MAZE</button>` : `<button class="btn" disabled>WAITING FOR HOST</button>`}
+        ${app.host ? `<button class="btn primary" data-act="restart">NEW MAZE</button>` : ``}
         <button class="btn" data-act="leave">BACK TO START</button></div></div>`;
   } else {
     const s = seat || app.me.seat;
@@ -995,7 +1258,7 @@ function roomHtml(){
           ${mineHtml(st, s)}
         </div>
         <div class="pane theirs">
-          <div class="panehead"><span class="tag theirs">THEIR ROOM</span><span class="nm">${esc(seatName(otherSeat(s)))}'s sheet - read it out</span>
+          <div class="panehead"><span class="tag theirs">THEIR ROOM</span><span class="nm">${isAr() ? "ورقة أوضته - اقراها بصوت عالي" : esc(seatName(otherSeat(s))) + "'s sheet - read it out"}</span>
           ${st[solvedKey(otherSeat(s))][st.stage] ? `<span class="donebar"><b>CLEARED</b></span>` : ``}</div>
           ${theirsHtml(st, s)}
         </div>
@@ -1004,12 +1267,13 @@ function roomHtml(){
   }
   return `
   <div class="top">
-    <div class="brand">SPLITROOM<small>TWO ROOMS - ONE WAY OUT</small></div>
+    <div class="brand">SPLITROOM <span style="font-size:10px;color:#55636e;letter-spacing:.1em">v2.2</span><small>TWO ROOMS - ONE WAY OUT</small></div>
     <div class="grow"></div>
     <span class="pill"><b>ROOM ${esc(app.code)}</b> <span style="cursor:pointer;color:#ffb454" data-act="copy">COPY</span></span>
     <span class="pill"><b id="clock">${st && st.startedAt ? fmtTime((st.wonAt || Date.now()) - st.startedAt) : "00:00"}</b></span>
     <div class="dots">${dots}</div>
-    <span class="pill" id="peerpill"><b>${peerOnline() ? "PARTNER ONLINE" : "WAITING FOR PARTNER"}</b></span>
+    <span class="pill" id="peerpill"><b>${peerOnline() ? "PARTNER: ONLINE" : "PARTNER: NOT HERE YET"}</b></span>
+    ${langToggleHtml()}
     ${connPill}
   </div>
   <div class="shell">
@@ -1017,8 +1281,8 @@ function roomHtml(){
     <div class="side">
       <div class="sidecard"><h3>PARTNER</h3>
         <div class="peer">
-          ${st && st.players.A ? `<b>${esc(st.players.A.name)}</b> - PLAYER A` : `<b>-</b> - empty seat`}<br>
-          ${st && st.players.B ? `<b>${esc(st.players.B.name)}</b> - PLAYER B` : `<b>-</b> - empty seat`}
+          ${st && st.players.A ? `<b>${esc(st.players.A.name)}</b> - PLAYER A <span style="color:${app.seen.A && Date.now() - app.seen.A < 9000 ? "#59d97a" : "#55636e"}">(${app.seen.A && Date.now() - app.seen.A < 9000 ? (isAr() ? "موجود" : "here") : (isAr() ? "ساكت" : "quiet")})</span>` : `<b>-</b> - empty seat`}<br>
+          ${st && st.players.B ? `<b>${esc(st.players.B.name)}</b> - PLAYER B <span style="color:${app.seen.B && Date.now() - app.seen.B < 9000 ? "#59d97a" : "#55636e"}">(${app.seen.B && Date.now() - app.seen.B < 9000 ? (isAr() ? "موجود" : "here") : (isAr() ? "ساكت" : "quiet")})</span>` : `<b>-</b> - empty seat`}
         </div>
         <div class="note" style="margin-top:8px">${peerOnline() ? "Connected." : "Not answering. Ask them to keep the page open."}</div>
       </div>
@@ -1067,7 +1331,7 @@ function mineHtml(st, s){
     const leds = [0,1,2,3,4,5].map(i => `<div class="led ${i < b.leds ? "on" : ""}"></div>`).join("");
     const fa = s === "A" ? st.fla : st.flb;
     const fi = s === "A" ? st.flia : st.flib;
-    const brk = b.colors.map((c, i) => `<div class="brk ${Date.now() - fa < 900 && fi === i ? "off" : ""}">
+    const brk = b.colors.map((c, i) => `<div class="brk ${fi === i ? "bad" : ""}">
         <div class="idx">${ordinal(i + 1).toUpperCase()}</div>
         <div class="col" style="color:${CCOLOR[c]}">${c}</div>
         <button data-act="flip" data-i="${i}">FLIP</button></div>`).join("");
@@ -1077,19 +1341,21 @@ function mineHtml(st, s){
         <div class="serial mono" style="font-size:12px">${esc(b.serial)}</div>
         <div class="ord">INDICATOR LIGHTS</div><div class="leds">${leds}</div>
       </div>
-      <div class="breakers" style="gap:7px">${brk}</div>`;
+      <div class="breakers" style="gap:7px">${brk}</div>
+      <div class="hintline" style="margin-top:10px">${fi >= 0 ? `<span style="color:#f09a9a">That one sparked. Wrong flips: ${s === "A" ? st.fa : st.fb}</span>` : `Wrong flips: ${s === "A" ? st.fa : st.fb}`}</div>`;
   }
   if (stage === 2){
     const v = s === "A" ? st.va : st.vb;
     const names = { r: "RED", b: "BLUE", g: "GREEN", y: "YELLOW" };
     const open = p.valves.test.every(f => f(v));
+    const touched = s === "A" ? st.ta : st.tb;
     const valves = ["r","b","g","y"].map(k => `<div class="valve ${k}">
         <div class="vn">${names[k]}</div><div class="vv">${v[k]}</div>
         <div class="vb"><button data-act="valve" data-c="${k}" data-d="-1">-</button><button data-act="valve" data-c="${k}" data-d="1">+</button></div></div>`).join("");
     return `<div class="stage-title">PRESSURE VALVES</div>
       <div class="stage-desc">Four valves, one setting. The rules for your valves are on your partner's screen.</div>
       <div class="valves compact" style="gap:8px">${valves}</div>
-      <div class="hintline" style="margin-top:14px">${open ? `<span class="status-open">PRESSURE CORRECT</span>` : `<span class="status-lock">PRESSURE WRONG</span>`}</div>`;
+      <div class="hintline" style="margin-top:14px">${open ? `<span class="status-open">PRESSURE CORRECT</span>` : touched ? `<span class="status-lock">PRESSURE WRONG</span>` : `<span style="color:#7d8f9c">SET THE VALVES FROM THEIR RULES</span>`}</div>`;
   }
   if (stage === 3){
     const m = p.maze;
@@ -1104,7 +1370,9 @@ function mineHtml(st, s){
     return `<div class="stage-title">THE MAZE</div>
       <div class="stage-desc">Walk your maze. The map of your room is on your partner's screen: tell them where you are and they will walk you out.</div>
       <div class="compass">${`<div></div>${mk("N","&#9650;")}<div></div>`}${`${mk("W","&#9664;")}<div class="here">${esc(here)}</div>${mk("E","&#9654;")}`}${`<div></div>${mk("S","&#9660;")}<div></div>`}</div>
-      <div class="hintline" style="text-align:center">Room: <b style="color:#ffb454">${esc(here)}</b></div>`;
+      <div class="hintline" style="text-align:center">You are in <b style="color:#ffb454">${esc(here)}</b> - step ${st.moves || 0}</div>
+      <div class="minimap">${[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24].map(function(i){ return `<i class="${i === pos ? "on" : ""}"></i>`; }).join("")}</div>
+      <div class="hintline" style="text-align:center">The dots are the 25 rooms of your maze; the amber one is you.</div>`;
   }
   const mine = s === "A" ? st.ha : st.hb;
   const theirs = s === "A" ? st.hb : st.ha;
@@ -1130,13 +1398,13 @@ function theirsHtml(st, s){
       <h3 style="margin-top:14px">SYMBOL REFERENCE</h3><div class="legend">${legend}</div></div>`;
   }
   if (stage === 1){
-    const rules = p.breakers.rules.map((r, i) => `<div class="rule"><span class="n">${i + 1}.</span><span>If ${r.cond}, ${r.act}.</span></div>`).join("");
+    const rules = p.breakers.rules.map((r, i) => `<div class="rule"><span class="n">${i + 1}.</span><span>${isAr() ? "لو " + arCond(r.cond) + "، " + arAct(r.act) + "." : "If " + r.cond + ", " + r.act + "."}</span></div>`).join("");
     return `<div class="stage-title">THEIR PANEL MANUAL</div>
       <div class="stage-desc">Only one of these four rules is true for the panel in their room. Ask them the questions.</div>
       <div class="rules">${rules}</div>`;
   }
   if (stage === 2){
-    const cons = p.valves.cons.map(c => `<li>- ${esc(c)}</li>`).join("");
+    const cons = p.valves.cons.map(c => `<li>- ${esc(isAr() ? arCons(c) : c)}</li>`).join("");
     return `<div class="stage-title">THEIR VALVE RULES</div>
       <div class="stage-desc">All of these must be true on their valves. They can only see the numbers, so ask for them.</div>
       <div class="sheet"><h3>ALL OF THESE MUST BE TRUE</h3><ul class="constraints">${cons}</ul></div>`;
@@ -1158,7 +1426,8 @@ function theirsHtml(st, s){
     }
     return `<div class="stage-title">THEIR MAP</div>
       <div class="stage-desc">This is their room, not yours. The amber room is where they are standing. Walk them along the green route to the exit.</div>
-      <div class="maze2" style="grid-template-columns:repeat(5,44px)">${cells.join("")}</div>`;
+      <div class="maze2" style="grid-template-columns:repeat(5,44px)">${cells.join("")}</div>
+      <div class="hintline">The small marks on a room are its doors: top, right, bottom, left. The amber room is where they are now.</div>`;
   }
   const theirs = o === "A" ? st.ha : st.hb;
   return `<div class="stage-title">THEIR LEVER</div>
@@ -1347,14 +1616,16 @@ document.addEventListener("click", (e) => {
   const el = e.target.closest("[data-act]");
   if (!el) return;
   const a = el.getAttribute("data-act");
+  if (a === "lang"){ setLang(isAr() ? "en" : "ar"); return; }
   if (a === "pickseat"){ app.me.seat = el.getAttribute("data-s"); render(); }
   else if (a === "create"){
     const nm = ($("#namein") && $("#namein").value.trim()) || "Player";
     app.me.name = nm.slice(0, 14); createRoom(app.me.seat);
   } else if (a === "join"){
     const nm = ($("#namein") && $("#namein").value.trim()) || "Player";
-    const code = ($("#codein") && $("#codein").value.trim()) || "";
+    const code = ($("#codein") && $("#codein").value.trim()) || app.codeField || "";
     app.me.name = nm.slice(0, 14);
+    app.codeField = code;
     if (code.replace(/[^A-Za-z0-9]/g, "").length < 4){ toast("Type the 5-letter room code first"); return; }
     joinRoom(code);
   }
@@ -1383,6 +1654,12 @@ function sendChat(){
   send({ t: "c", m: txt, name: app.me.name || "Partner", id: app.me.id });
   renderChat();
 }
+
+document.addEventListener("input", (e) => {
+  if (!e.target) return;
+  if (e.target.id === "namein") app.me.name = (e.target.value || "").slice(0, 14);
+  if (e.target.id === "codein") app.codeField = (e.target.value || "").slice(0, 5);
+});
 
 document.addEventListener("keydown", (e) => {
   if (e.target && e.target.id === "chatin" && e.key === "Enter"){ e.preventDefault(); sendChat(); }
@@ -1416,12 +1693,27 @@ function leaveRoom(){
   clearInterval(helloTimer); clearInterval(hostTick);
   app.st = null; app.puzA = app.puzB = null; app.code = ""; app.host = false;
   app.view = "lobby"; app.chat = []; app.conn = "off";
+  clearSession();
   render();
 }
 
 (function boot(){
   const q = new URLSearchParams(location.search);
   app.dev = q.has("dev");
+  let sess = null;
+  try { sess = JSON.parse(sessionStorage.getItem("sr_sess") || "null"); } catch(e){ sess = null; }
+  if (sess && sess.code){
+    app.me.id = sess.id || app.me.id;
+    app.me.name = sess.name || app.me.name;
+    app.me.seat = sess.seat || "A";
+    app.code = sess.code;
+    app.host = !!sess.host;
+    app.view = "room";
+    connectNet(); startLoops();
+  }
+  document.documentElement.setAttribute("dir", isAr() ? "rtl" : "ltr");
+  document.documentElement.setAttribute("lang", isAr() ? "ar" : "en");
+  document.body.classList.toggle("ar", isAr());
   render();
   setInterval(() => { if (app.view === "room" && app.st && !app.st.won) render(); }, 30000);
 })();
