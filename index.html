@@ -1,0 +1,1378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SPLITROOM - two-player escape room</title>
+<style>
+:root{
+  --bg:#0a0d10; --panel:#12171c; --panel2:#161d24; --line:#243039;
+  --ink:#dfe7ec; --dim:#7d8f9c; --dim2:#55636e;
+  --amber:#ffb454; --amber-d:#7a4a10;
+  --teal:#4fe0c0; --teal-d:#0d4a40;
+  --red:#ff5a5a; --green:#59d97a;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0; background:radial-gradient(1200px 700px at 50% -10%, #16202a 0%, #0a0d10 55%, #06080a 100%);
+  color:var(--ink); font-family:"Segoe UI",system-ui,-apple-system,Arial,sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+body::before{
+  content:""; position:fixed; inset:0; pointer-events:none; z-index:0;
+  background-image:repeating-linear-gradient(0deg, rgba(255,255,255,.022) 0 1px, transparent 1px 3px);
+  opacity:.5;
+}
+#app{position:relative; z-index:1; max-width:1180px; margin:0 auto; padding:14px 14px 40px}
+.mono{font-family:"Consolas","Courier New",monospace}
+h1,h2,h3{margin:0; font-weight:700; letter-spacing:.06em}
+button{font-family:inherit; cursor:pointer}
+.hidden{display:none !important}
+
+/* ---------- top bar ---------- */
+.top{display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:10px 12px; border:1px solid var(--line); border-radius:12px; background:linear-gradient(180deg,#141b22,#0e1318)}
+.brand{font-size:15px; letter-spacing:.28em; color:var(--amber)}
+.brand small{display:block; font-size:9px; letter-spacing:.22em; color:var(--dim2); margin-top:3px}
+.top .grow{flex:1}
+.pill{font-size:11px; letter-spacing:.1em; color:var(--dim); border:1px solid var(--line); border-radius:999px; padding:5px 10px; background:#0c1116}
+.pill b{color:var(--ink); letter-spacing:.14em}
+.pill.ok{border-color:#1d5a44; color:#8ff0cd}
+.pill.warn{border-color:#5a4a1d; color:#f0d68f}
+.pill.bad{border-color:#5a1d1d; color:#f09a9a}
+.dots{display:flex; gap:5px; align-items:center}
+.dot{width:9px; height:9px; border-radius:50%; background:#1d262e; border:1px solid #2b3945}
+.dot.done{background:var(--teal); border-color:var(--teal); box-shadow:0 0 8px rgba(79,224,192,.6)}
+.dot.now{background:var(--amber); border-color:var(--amber); box-shadow:0 0 8px rgba(255,180,84,.6)}
+
+/* ---------- cards ---------- */
+.card{border:1px solid var(--line); border-radius:14px; background:linear-gradient(180deg,#131a21,#0d1216); padding:16px; margin-top:14px}
+.card h2{font-size:13px; letter-spacing:.2em; color:var(--dim)}
+.card p{color:var(--dim); line-height:1.55; font-size:13.5px; margin:8px 0}
+.grid2{display:grid; grid-template-columns:1fr 1fr; gap:14px}
+@media(max-width:820px){.grid2{grid-template-columns:1fr}}
+
+/* ---------- lobby ---------- */
+.lobby-title{font-size:34px; letter-spacing:.22em; color:#fff; text-shadow:0 0 24px rgba(255,180,84,.35)}
+.lobby-sub{color:var(--dim); margin-top:6px; font-size:13px; letter-spacing:.06em}
+.field{display:flex; flex-direction:column; gap:6px; margin-top:12px}
+.field label{font-size:11px; letter-spacing:.18em; color:var(--dim2)}
+input[type=text]{background:#0a0f13; border:1px solid var(--line); color:var(--ink); border-radius:9px; padding:11px 12px; font-size:15px; letter-spacing:.14em; outline:none; width:100%}
+input[type=text]:focus{border-color:var(--amber-d); box-shadow:0 0 0 3px rgba(255,180,84,.08)}
+.btn{background:#1b242c; color:var(--ink); border:1px solid #2c3a45; border-radius:9px; padding:11px 16px; font-size:12.5px; letter-spacing:.16em; transition:.15s}
+.btn:hover{background:#243039; border-color:#3b4d5c}
+.btn.primary{background:linear-gradient(180deg,#2a1d0c,#1a1206); border-color:var(--amber-d); color:var(--amber)}
+.btn.primary:hover{background:linear-gradient(180deg,#3a2810,#231807)}
+.btn.teal{background:linear-gradient(180deg,#0c2a26,#081a17); border-color:var(--teal-d); color:var(--teal)}
+.btn:disabled{opacity:.4; cursor:not-allowed}
+.btnrow{display:flex; gap:10px; flex-wrap:wrap; margin-top:14px}
+.code-big{font-size:30px; letter-spacing:.34em; color:var(--amber); text-align:center; padding:14px; border:1px dashed var(--amber-d); border-radius:12px; background:#100c06}
+.rolepick{display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:10px}
+.rolecard{border:1px solid var(--line); border-radius:11px; padding:12px; background:#0e1419; text-align:left; color:var(--ink)}
+.rolecard.on{border-color:var(--amber-d); background:#171006; box-shadow:0 0 0 3px rgba(255,180,84,.08)}
+.rolecard b{display:block; font-size:12px; letter-spacing:.18em; margin-bottom:5px}
+.rolecard span{font-size:11.5px; color:var(--dim); line-height:1.45; display:block}
+.note{font-size:11.5px; color:var(--dim2); line-height:1.6; margin-top:10px}
+.err{color:#f09a9a; font-size:12px; margin-top:8px}
+
+/* ---------- game shell ---------- */
+.shell{display:grid; grid-template-columns:1fr 300px; gap:14px; margin-top:14px}
+@media(max-width:900px){.shell{grid-template-columns:1fr}}
+.stagewrap{border:1px solid var(--line); border-radius:14px; background:linear-gradient(180deg,#121920,#0c1116); padding:16px; min-height:420px; position:relative; overflow:hidden}
+.stagewrap.runner{border-color:#4a3413; box-shadow:inset 0 0 60px rgba(255,150,50,.05)}
+.stagewrap.arch{border-color:#134a42; box-shadow:inset 0 0 60px rgba(79,224,192,.05)}
+.rolebar{display:flex; align-items:center; gap:10px; margin-bottom:12px}
+.rolebar .tag{font-size:10.5px; letter-spacing:.2em; padding:5px 9px; border-radius:6px}
+.tag.runner{background:#2a1d0c; color:var(--amber); border:1px solid var(--amber-d)}
+.tag.arch{background:#0c2a26; color:var(--teal); border:1px solid var(--teal-d)}
+.rolebar .who{font-size:11.5px; color:var(--dim)}
+.stage-title{font-size:19px; letter-spacing:.16em; color:#fff; margin-bottom:4px}
+.stage-desc{font-size:12.5px; color:var(--dim); line-height:1.5; margin-bottom:14px}
+.hintline{font-size:11.5px; color:var(--dim2); border-left:2px solid #2b3945; padding-left:9px; margin:12px 0; line-height:1.55}
+
+/* keypad */
+.pad{display:grid; grid-template-columns:repeat(3,86px); gap:10px; justify-content:center; margin:8px auto}
+.key{height:78px; border-radius:12px; background:linear-gradient(180deg,#1a222a,#10161b); border:1px solid #2b3945; font-size:30px; color:#e9f1f6; display:flex; align-items:center; justify-content:center; transition:.12s}
+.key:hover{border-color:var(--amber-d); background:#20282f}
+.key:active{transform:scale(.96)}
+.key.good{border-color:var(--green); box-shadow:0 0 14px rgba(89,217,122,.35)}
+.key.bad{border-color:var(--red); box-shadow:0 0 14px rgba(255,90,90,.35)}
+.slots{display:flex; gap:9px; justify-content:center; margin:14px 0}
+.slot{width:52px; height:56px; border-radius:9px; border:1px solid #2b3945; background:#080c10; display:flex; align-items:center; justify-content:center; font-size:26px; color:var(--amber)}
+.slot.filled{border-color:var(--amber-d); background:#14100a}
+
+/* legend / sheets */
+.sheet{border:1px solid #1d3a35; border-radius:11px; background:#08120f; padding:14px}
+.sheet h3{font-size:11px; letter-spacing:.2em; color:var(--teal); margin-bottom:10px}
+.legend{display:grid; grid-template-columns:repeat(3,1fr); gap:8px}
+.lg{display:flex; align-items:center; gap:7px; font-size:11.5px; color:#bfe8dd; background:#0b1a16; border:1px solid #14332c; border-radius:7px; padding:6px 8px}
+.lg .g{font-size:17px}
+.seq{display:flex; gap:8px; margin:12px 0 4px; flex-wrap:wrap}
+.seqitem{border:1px solid #1d5a44; background:#0a1c17; border-radius:9px; padding:9px 12px; text-align:center; min-width:74px}
+.seqitem .n{font-size:10px; letter-spacing:.14em; color:#6f9d92; display:block; margin-bottom:3px}
+.seqitem .v{font-size:13px; color:#c8f5e8; letter-spacing:.08em}
+.ord{font-size:10px; color:var(--dim2); letter-spacing:.16em}
+
+/* breakers */
+.panel-box{border:1px solid #3a2d16; border-radius:12px; background:#100e08; padding:14px; margin-bottom:12px}
+.serial{font-size:13px; color:var(--amber); letter-spacing:.18em; margin-bottom:4px}
+.leds{display:flex; gap:6px; margin-top:8px}
+.led{width:11px; height:11px; border-radius:50%; background:#241c0c; border:1px solid #3a2d16}
+.led.on{background:var(--amber); box-shadow:0 0 9px rgba(255,180,84,.8)}
+.breakers{display:grid; grid-template-columns:repeat(3,1fr); gap:10px}
+.brk{border:1px solid #2b3945; border-radius:10px; background:#0f151a; padding:10px; text-align:center}
+.brk .idx{font-size:10px; color:var(--dim2); letter-spacing:.16em}
+.brk .col{font-size:11px; letter-spacing:.12em; margin:6px 0 8px}
+.brk button{width:100%; padding:9px 0; border-radius:7px; background:#1b242c; border:1px solid #2c3a45; color:var(--ink); font-size:11px; letter-spacing:.14em}
+.brk button:hover{background:#26313a}
+.brk.off{opacity:.45}
+.sw{width:26px; height:44px; margin:0 auto 8px; border-radius:5px; background:linear-gradient(180deg,#2b3945,#1a222a); border:1px solid #3b4d5c; position:relative}
+.sw::after{content:""; position:absolute; left:3px; right:3px; height:16px; top:3px; border-radius:3px; background:#3b4d5c}
+.sw.down::after{top:auto; bottom:3px; background:var(--red)}
+.rules{border:1px solid #1d3a35; border-radius:11px; background:#08120f; padding:14px}
+.rule{display:flex; gap:9px; padding:9px 0; border-bottom:1px dashed #123029; font-size:12.5px; color:#c8f5e8; line-height:1.5}
+.rule:last-child{border-bottom:none}
+.rule .n{color:#4fe0c0; font-weight:700; min-width:16px}
+
+/* valves */
+.valves{display:grid; grid-template-columns:repeat(4,1fr); gap:12px}
+.valve{border:1px solid #2b3945; border-radius:12px; background:#0f151a; padding:12px; text-align:center}
+.valve .vn{font-size:10px; letter-spacing:.18em; margin-bottom:10px}
+.valve .vv{font-size:38px; font-family:"Consolas",monospace; line-height:1; margin:6px 0 10px}
+.valve .vb{display:flex; gap:6px; justify-content:center}
+.valve .vb button{width:34px; height:32px; border-radius:7px; background:#1b242c; border:1px solid #2c3a45; color:var(--ink); font-size:15px}
+.valve.r{border-color:#4a1f1f} .valve.r .vn,.valve.r .vv{color:#ff8a8a}
+.valve.b{border-color:#1f2f4a} .valve.b .vn,.valve.b .vv{color:#8ab4ff}
+.valve.g{border-color:#1f4a2a} .valve.g .vn,.valve.g .vv{color:#8ae0a0}
+.valve.y{border-color:#4a441f} .valve.y .vn,.valve.y .vv{color:#f0e08a}
+.constraints{list-style:none; padding:0; margin:10px 0 0}
+.constraints li{font-size:12.5px; color:#c8f5e8; padding:8px 0; border-bottom:1px dashed #123029; line-height:1.5}
+.constraints li:last-child{border-bottom:none}
+.status-open{color:var(--green); font-size:12px; letter-spacing:.16em}
+.status-lock{color:#f0a0a0; font-size:12px; letter-spacing:.16em}
+
+/* maze */
+.maze{display:grid; gap:4px; justify-content:center; margin:10px auto}
+.cell{position:relative; width:64px; height:64px; border-radius:6px; background:#0b1014; border:1px solid #1c252d; font-size:8.5px; color:#3f4d58; display:flex; align-items:center; justify-content:center; text-align:center; line-height:1.1; padding:2px; letter-spacing:.02em}
+.cell.wall{background:transparent; border-color:transparent}
+.cell .d{position:absolute; background:#0a0d10; display:block}
+.cell .d.n{left:50%; top:-1px; width:12px; height:4px; margin-left:-6px}
+.cell .d.s{left:50%; bottom:-1px; width:12px; height:4px; margin-left:-6px}
+.cell .d.w{top:50%; left:-1px; height:12px; width:4px; margin-top:-6px}
+.cell .d.e{top:50%; right:-1px; height:12px; width:4px; margin-top:-6px}
+.cell .d.on{background:#2f7f68}
+.cell.me .d.on{background:#ffb454}
+.cell.path .d.on{background:#1d5a44}
+.cell.me{border-color:var(--amber); background:#1c1408; color:var(--amber); box-shadow:0 0 14px rgba(255,180,84,.4)}
+.cell.path{border-color:#1d5a44; background:#08150f; color:#7fc9b8}
+.cell.exit{border-color:var(--green); background:#0b1c10; color:var(--green)}
+.cell.seen{color:#8fa3b1; border-color:#2b3945}
+.compass{display:grid; grid-template-columns:repeat(3,52px); grid-template-rows:repeat(3,52px); gap:6px; justify-content:center; margin:14px auto}
+.dir{border-radius:10px; background:#0f151a; border:1px solid #2b3945; color:var(--ink); font-size:16px; display:flex; align-items:center; justify-content:center}
+.dir:hover{border-color:var(--amber-d); background:#1a2129}
+.dir.blocked{opacity:.22; cursor:not-allowed}
+.here{display:flex; align-items:center; justify-content:center; text-align:center; font-size:10px; letter-spacing:.1em; color:var(--amber); border:1px dashed var(--amber-d); border-radius:10px; background:#140f07; padding:4px; line-height:1.15}
+
+/* finale */
+.holdwrap{display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:16px}
+.holdbtn{height:150px; border-radius:14px; border:1px solid #3b4d5c; background:linear-gradient(180deg,#1a222a,#0f151a); color:var(--ink); font-size:13px; letter-spacing:.2em; display:flex; flex-direction:column; gap:10px; align-items:center; justify-content:center}
+.holdbtn.on{border-color:var(--green); background:linear-gradient(180deg,#0f2a18,#08150d); color:var(--green); box-shadow:0 0 30px rgba(89,217,122,.25)}
+.holdbtn small{font-size:10px; letter-spacing:.16em; color:var(--dim2)}
+.bar{height:7px; border-radius:4px; background:#131a20; overflow:hidden; margin-top:14px}
+.bar i{display:block; height:100%; width:0%; background:linear-gradient(90deg,var(--teal),var(--green)); transition:width .1s linear}
+
+/* side */
+.side{display:flex; flex-direction:column; gap:12px}
+.sidecard{border:1px solid var(--line); border-radius:12px; background:#0e1419; padding:12px}
+.sidecard h3{font-size:10.5px; letter-spacing:.2em; color:var(--dim2); margin-bottom:9px}
+.log{height:190px; overflow-y:auto; font-size:12px; line-height:1.5; color:var(--dim); display:flex; flex-direction:column; gap:7px}
+.log .m b{color:var(--teal); font-weight:600}
+.log .m.me b{color:var(--amber)}
+.log .sys{color:var(--dim2); font-size:11px; font-style:italic}
+.chatrow{display:flex; gap:7px; margin-top:9px}
+.chatrow input{flex:1; font-size:13px; letter-spacing:0; padding:8px 10px}
+.chatrow button{padding:8px 12px; font-size:11px; letter-spacing:.12em}
+.peer{font-size:12px; color:var(--dim); line-height:1.7}
+.peer b{color:var(--ink); font-weight:600}
+
+/* toast + win */
+.toast{position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:#1b242c; border:1px solid #3b4d5c; color:var(--ink); padding:11px 18px; border-radius:10px; font-size:12.5px; letter-spacing:.06em; z-index:50; opacity:0; transition:.25s; pointer-events:none}
+.toast.show{opacity:1; bottom:34px}
+.win{position:fixed; inset:0; background:rgba(4,7,9,.92); z-index:60; display:flex; align-items:center; justify-content:center; padding:20px}
+.winbox{border:1px solid var(--teal-d); border-radius:18px; background:linear-gradient(180deg,#0c1a17,#070d0b); padding:34px; max-width:520px; text-align:center; box-shadow:0 0 80px rgba(79,224,192,.15)}
+.winbox h1{font-size:30px; letter-spacing:.24em; color:var(--teal); margin-bottom:10px}
+.winbox p{color:var(--dim); font-size:13.5px; line-height:1.6}
+.stats{display:flex; gap:20px; justify-content:center; margin:20px 0}
+.stat b{display:block; font-size:24px; color:#fff; font-family:"Consolas",monospace}
+.stat span{font-size:10px; letter-spacing:.18em; color:var(--dim2)}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="toast" class="toast"></div>
+<script>
+"use strict";
+/* =====================================================================
+   SPLITROOM - asymmetric two-player escape room
+   One player is locked in the maze (RUNNER). The other sits in the
+   control room with the maps and manuals (ARCHIVIST). They can only
+   get out by talking to each other.
+   ===================================================================== */
+
+/* ------------------------------ config ------------------------------ */
+const BROKERS = [
+  "wss://broker.emqx.io:8084/mqtt",
+  "wss://broker.hivemq.com:8884/mqtt",
+  "wss://broker.emqx.io:8083/mqtt"
+];
+const TOPIC_BASE = "splitroom/v3";
+const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const GLYPHS = [
+  {g:"\u263E", n:"MOON"}, {g:"\u25C9", n:"EYE"}, {g:"\u2726", n:"STAR"},
+  {g:"\u25B2", n:"TRIANGLE"}, {g:"\u271A", n:"CROSS"}, {g:"\u224B", n:"WAVE"},
+  {g:"\u2620", n:"SKULL"}, {g:"\u2756", n:"DIAMOND"}, {g:"\u2660", n:"SPADE"},
+  {g:"\u2691", n:"FLAG"}, {g:"\u2318", n:"KNOT"}, {g:"\u26B2", n:"SPIRAL"},
+  {g:"\u25D0", n:"HALF"}, {g:"\u26A1", n:"BOLT"}, {g:"\u2693", n:"ANCHOR"}
+];
+const COLORS = ["RED","BLUE","GREEN","WHITE","YELLOW"];
+const CCOLOR = {RED:"#ff8a8a",BLUE:"#8ab4ff",GREEN:"#8ae0a0",WHITE:"#e8eef2",YELLOW:"#f0e08a"};
+const ROOM_LABELS = [
+  "THE WELL","BROKEN LAMP","RED DOOR","COLD PIPE","STONE FACE","OLD SIGN","WET FLOOR",
+  "IRON GATE","BLUE TILE","CANDLE","CRACKED GLASS","RUST PATCH","DEAD PLANT","FUSE BOX",
+  "SAND PILE","WIRE BUNDLE","TALL MIRROR","PAINTED HAND","WATER STAINS","SMALL ALCOVE",
+  "BRASS PLATE","LOOSE BRICK","COIL OF ROPE","GREY BENCH","MOSS PATCH"
+];
+
+/* ------------------------------ utils ------------------------------ */
+const $ = (s, r) => (r || document).querySelector(s);
+const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const pad2 = (n) => String(n).padStart(2, "0");
+function fmtTime(ms){
+  if (ms == null || ms < 0) ms = 0;
+  const t = Math.floor(ms / 1000);
+  return pad2(Math.floor(t / 60)) + ":" + pad2(t % 60);
+}
+function uid(){ return "p" + Math.random().toString(36).slice(2, 9); }
+function randCode(){
+  let s = "";
+  for (let i = 0; i < 5; i++) s += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
+  return s;
+}
+function hashStr(s){
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++){ h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+function rngFrom(seed){
+  let a = seed >>> 0;
+  return function(){
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function shuffle(arr, rnd){
+  for (let i = arr.length - 1; i > 0; i--){ const j = Math.floor(rnd() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; }
+  return arr;
+}
+function pick(arr, rnd){ return arr[Math.floor(rnd() * arr.length)]; }
+function countOf(list, c){ return list.filter(x => x === c).length; }
+function ordinal(k){
+  const s = ["1st","2nd","3rd","4th","5th","6th","7th"];
+  return s[k - 1] || (k + "th");
+}
+
+/* ------------------------------ audio ------------------------------ */
+const Sfx = (() => {
+  let ctx = null;
+  function ac(){
+    if (!ctx){ try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch(e){ ctx = null; } }
+    if (ctx && ctx.state === "suspended") ctx.resume();
+    return ctx;
+  }
+  function tone(freq, dur, type, gain, slideTo){
+    const c = ac(); if (!c) return;
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = type || "sine"; o.frequency.value = freq;
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, c.currentTime + dur);
+    g.gain.value = gain || 0.05;
+    g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + dur);
+    o.connect(g); g.connect(c.destination);
+    o.start(); o.stop(c.currentTime + dur);
+  }
+  return {
+    click(){ tone(520, 0.06, "square", 0.03); },
+    good(){ tone(660, 0.09, "sine", 0.06); setTimeout(() => tone(990, 0.12, "sine", 0.05), 70); },
+    bad(){ tone(180, 0.22, "sawtooth", 0.05, 90); },
+    clunk(){ tone(120, 0.18, "triangle", 0.07, 70); },
+    door(){ tone(90, 0.5, "sine", 0.08, 55); setTimeout(() => tone(240, 0.3, "triangle", 0.05), 120); },
+    win(){ [523,659,784,1046].forEach((f,i) => setTimeout(() => tone(f, 0.28, "sine", 0.06), i * 130)); },
+    msg(){ tone(760, 0.05, "sine", 0.03); }
+  };
+})();
+
+/* ------------------------------ mqtt ------------------------------ */
+function mqVarint(n){
+  const b = [];
+  do { let d = n % 128; n = Math.floor(n / 128); if (n > 0) d |= 0x80; b.push(d); } while (n > 0);
+  return b;
+}
+function mqStr(s){
+  const e = new TextEncoder().encode(s);
+  return [e.length >> 8, e.length & 255, ...e];
+}
+function mqPacket(header, parts){
+  const body = [].concat.apply([], parts);
+  return new Uint8Array([header, ...mqVarint(body.length), ...body]);
+}
+
+function MqttLink(topic, handlers){
+  this.topic = topic;
+  this.handlers = handlers || {};
+  this.ws = null;
+  this.bi = 0;
+  this.connected = false;
+  this.closedByUs = false;
+  this.pingTimer = null;
+  this.retryTimer = null;
+  this.retries = 0;
+  this.brokerName = "";
+}
+MqttLink.prototype.nameOf = function(url){
+  return url.replace("wss://", "").split(":")[0];
+};
+MqttLink.prototype.start = function(){
+  const self = this;
+  const url = BROKERS[this.bi % BROKERS.length];
+  this.brokerName = this.nameOf(url);
+  let ws;
+  try { ws = new WebSocket(url, ["mqtt"]); } catch(e){ this.scheduleRetry(); return; }
+  this.ws = ws;
+  ws.binaryType = "arraybuffer";
+  let settled = false;
+  const bootTimer = setTimeout(() => { if (!settled){ settled = true; try{ ws.close(); }catch(e){} self.scheduleRetry(); } }, 8000);
+  ws.onopen = () => {
+    if (self.ws !== ws) return;
+    try { ws.send(mqPacket(0x10, [mqStr("MQTT"), [4, 0x02, 0, 40], mqStr("sr" + Math.random().toString(36).slice(2, 9))])); } catch(e){}
+  };
+  ws.onmessage = (ev) => {
+    if (self.ws !== ws) return;
+    const d = new Uint8Array(ev.data);
+    let i = 0;
+    while (i < d.length){
+      const type = d[i] >> 4;
+      let mul = 1, len = 0, b;
+      i++;
+      do { b = d[i++]; len += (b & 127) * mul; mul *= 128; } while (b & 128);
+      const end = i + len;
+      if (type === 2){                                   // CONNACK
+        settled = true; clearTimeout(bootTimer);
+        self.connected = true; self.retries = 0;
+        try { ws.send(mqPacket(0x82, [[0, 1], ...mqStr(self.topic), [0]])); } catch(e){}
+        self.pingTimer = setInterval(() => { try { ws.send(new Uint8Array([0xC0, 0])); } catch(e){} }, 25000);
+        if (self.handlers.onopen) self.handlers.onopen();
+      } else if (type === 3){                            // PUBLISH
+        let q = i;
+        const tl = (d[q] << 8) | d[q + 1]; q += 2;
+        const tp = new TextDecoder().decode(d.slice(q, q + tl)); q += tl;
+        const payload = new TextDecoder().decode(d.slice(q, end));
+        if (tp === self.topic && self.handlers.onmessage) self.handlers.onmessage(payload);
+      } else if (type === 9){                            // SUBACK
+        if (self.handlers.onsub) self.handlers.onsub();
+      }
+      i = end;
+    }
+  };
+  ws.onerror = () => {};
+  ws.onclose = () => {
+    if (self.ws !== ws) return;
+    clearTimeout(bootTimer);
+    if (self.pingTimer) clearInterval(self.pingTimer);
+    self.pingTimer = null;
+    const wasConnected = self.connected;
+    self.connected = false;
+    if (self.handlers.onclose) self.handlers.onclose(wasConnected);
+    if (!self.closedByUs) self.scheduleRetry();
+  };
+};
+MqttLink.prototype.scheduleRetry = function(){
+  const self = this;
+  if (this.retryTimer) return;
+  this.retries++;
+  if (this.retries % 2 === 0) this.bi++;              // rotate broker every other failure
+  const wait = Math.min(1000 * Math.min(this.retries, 6), 6000);
+  this.retryTimer = setTimeout(() => { self.retryTimer = null; self.start(); }, wait);
+};
+MqttLink.prototype.publish = function(text, retain){
+  if (!this.ws || !this.connected) return false;
+  try {
+    this.ws.send(mqPacket(retain ? 0x31 : 0x30, [...mqStr(this.topic), ...new TextEncoder().encode(text)]));
+    return true;
+  } catch(e){ return false; }
+};
+MqttLink.prototype.stop = function(){
+  this.closedByUs = true;
+  if (this.pingTimer) clearInterval(this.pingTimer);
+  if (this.retryTimer) clearTimeout(this.retryTimer);
+  try { if (this.ws) this.ws.close(); } catch(e){}
+};
+
+/* --------------------------- puzzle generation --------------------------- */
+/* Everything is derived from the room seed, so both players build the
+   exact same room without sending puzzle data over the wire.            */
+
+function genKeypad(rnd){
+  const pool = shuffle(GLYPHS.slice(), rnd);
+  const pad = pool.slice(0, 9);
+  const code = shuffle(pad.slice(), rnd).slice(0, 4);
+  return { pad, code };
+}
+
+function genBreakers(rnd){
+  let colors, guard = 0;
+  do {
+    colors = [];
+    for (let i = 0; i < 6; i++) colors.push(pick(COLORS, rnd));
+    guard++;
+  } while (new Set(colors).size < 3 && guard < 200);
+  const d1 = Math.floor(rnd() * 10), d2 = Math.floor(rnd() * 10), d3 = Math.floor(rnd() * 10);
+  const lastDigit = Math.floor(rnd() * 10);
+  const letter = String.fromCharCode(65 + Math.floor(rnd() * 26));
+  const serial = "SN-" + d1 + d2 + d3 + lastDigit + "-" + letter;
+  const leds = 1 + Math.floor(rnd() * 6);
+  const target = Math.floor(rnd() * 6);
+
+  const cnt = (c) => countOf(colors, c);
+  const pairs = (() => { const m = {}; colors.forEach(c => m[c] = (m[c] || 0) + 1); return m; })();
+  const hasPair = Object.keys(pairs).some(k => pairs[k] === 2);
+
+  const conds = [
+    { txt: "the last digit of the serial number is even", ok: lastDigit % 2 === 0 },
+    { txt: "the last digit of the serial number is 5 or higher", ok: lastDigit >= 5 },
+    { txt: "exactly " + Math.max(1, cnt("RED")) + " breakers are RED", ok: cnt("RED") >= 1 },
+    { txt: "there are more BLUE breakers than GREEN breakers", ok: cnt("BLUE") > cnt("GREEN") },
+    { txt: "the leftmost breaker is WHITE", ok: colors[0] === "WHITE" },
+    { txt: "at least two breakers share the same color", ok: hasPair },
+    { txt: "more than 3 indicator lights are lit", ok: leds > 3 },
+    { txt: "fewer than 4 indicator lights are lit", ok: leds < 4 }
+  ];
+  const trueConds = conds.filter(c => c.ok);
+  const falseConds = conds.filter(c => !c.ok);
+  if (!trueConds.length) return genBreakers(rndFrom(hashStr(serial + leds)));
+
+  const outcomes = [];
+  for (let i = 1; i <= 6; i++) outcomes.push({ txt: "flip the " + ordinal(i) + " breaker from the left", idx: i - 1 });
+  COLORS.forEach(c => {
+    const n = cnt(c);
+    for (let k = 1; k <= n; k++){
+      let seen = 0;
+      for (let i = 0; i < 6; i++){ if (colors[i] === c){ seen++; if (seen === k){ outcomes.push({ txt: "flip the " + ordinal(k) + " " + c + " breaker from the left", idx: i }); break; } } }
+    }
+    if (n > 0){
+      let lastIdx = -1;
+      for (let i = 0; i < 6; i++) if (colors[i] === c) lastIdx = i;
+      outcomes.push({ txt: "flip the last " + c + " breaker", idx: lastIdx });
+    }
+  });
+  const trueOutcomes = outcomes.filter(o => o.idx === target);
+  const otherOutcomes = outcomes.filter(o => o.idx !== target);
+  if (!trueOutcomes.length) return genBreakers(rndFrom(hashStr(serial + leds + "x")));
+
+  const rules = [];
+  rules.push({ cond: pick(trueConds, rnd).txt, act: pick(trueOutcomes, rnd).txt, idx: target });
+  shuffle(falseConds, rnd);
+  for (let i = 0; i < 3 && i < falseConds.length; i++){
+    const oc = otherOutcomes.length ? pick(otherOutcomes, rnd) : pick(outcomes, rnd);
+    rules.push({ cond: falseConds[i].txt, act: oc.txt, idx: oc.idx });
+  }
+  shuffle(rules, rnd);
+  return { colors, serial, lastDigit, leds, target, rules };
+}
+
+function genValves(rnd){
+  let sol;
+  do {
+    sol = [0,0,0,0].map(() => Math.floor(rnd() * 10));
+  } while (new Set(sol).size < 4);
+  const R = sol[0], B = sol[1], G = sol[2], Y = sol[3];
+  const total = R + B + G + Y;
+
+  const pool = [
+    { txt: "the four numbers add up to " + total, f: v => v.r + v.b + v.g + v.y === total },
+    { txt: "RED plus BLUE equals " + (R + B), f: v => v.r + v.b === R + B },
+    { txt: "GREEN plus YELLOW equals " + (G + Y), f: v => v.g + v.y === G + Y },
+    { txt: "the highest number on the panel is " + Math.max(R, B, G, Y), f: v => Math.max(v.r, v.b, v.g, v.y) === Math.max(R, B, G, Y) },
+    { txt: "the lowest number on the panel is " + Math.min(R, B, G, Y), f: v => Math.min(v.r, v.b, v.g, v.y) === Math.min(R, B, G, Y) },
+    { txt: "YELLOW is exactly " + (Y - G) + " higher than GREEN", f: v => v.y - v.g === Y - G, skip: Y - G <= 0 },
+    { txt: "RED is higher than GREEN", f: v => v.r > v.g, skip: !(R > G) },
+    { txt: "BLUE is lower than YELLOW", f: v => v.b < v.y, skip: !(B < Y) },
+    { txt: "GREEN is an even number", f: v => v.g % 2 === 0, skip: G % 2 !== 0 },
+    { txt: "RED is an odd number", f: v => v.r % 2 === 1, skip: R % 2 !== 1 },
+    { txt: "BLUE plus GREEN equals " + (B + G), f: v => v.b + v.g === B + G },
+    { txt: "RED plus YELLOW equals " + (R + Y), f: v => v.r + v.y === R + Y }
+  ].filter(c => !c.skip);
+
+  const count = (cs) => {
+    let n = 0;
+    for (let r = 0; r < 10; r++) for (let b = 0; b < 10; b++) for (let g = 0; g < 10; g++) for (let y = 0; y < 10; y++){
+      if (r === b || r === g || r === y || b === g || b === y || g === y) continue;
+      const v = { r: r, b: b, g: g, y: y };
+      if (cs.every(c => c.f(v))) n++;
+    }
+    return n;
+  };
+
+  const chosen = [{ txt: "no two valves may show the same number", f: v => new Set([v.r, v.b, v.g, v.y]).size === 4 }];
+  const rest = shuffle(pool.slice(), rnd);
+  let n = count(chosen);
+  while (n > 1 && rest.length){
+    let best = null, bestN = n;
+    for (const c of rest){
+      const t = count(chosen.concat([c]));
+      if (t < bestN){ bestN = t; best = c; }
+    }
+    if (!best) break;
+    chosen.push(best);
+    rest.splice(rest.indexOf(best), 1);
+    n = bestN;
+  }
+  if (n !== 1) return genValves(rngFrom(hashStr("v" + R + B + G + Y + Math.floor(rnd() * 1e9))));
+  return { sol: { r: R, b: B, g: G, y: Y }, cons: chosen.map(c => c.txt), test: chosen.map(c => c.f) };
+}
+
+function genMaze(rnd){
+  const N = 5;
+  const open = {};
+  const key = (x, y) => x + "," + y;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) open[key(x, y)] = { N: false, E: false, S: false, W: false };
+  const seen = {};
+  const stack = [[Math.floor(rnd() * N), Math.floor(rnd() * N)]];
+  seen[key(stack[0][0], stack[0][1])] = true;
+  const dirs = [["N",0,-1,"S"],["E",1,0,"W"],["S",0,1,"N"],["W",-1,0,"E"]];
+  while (stack.length){
+    const [x, y] = stack[stack.length - 1];
+    const opts = [];
+    for (const [d, dx, dy, opp] of dirs){
+      const nx = x + dx, ny = y + dy;
+      if (nx >= 0 && nx < N && ny >= 0 && ny < N && !seen[key(nx, ny)]) opts.push([d, nx, ny, opp]);
+    }
+    if (!opts.length){ stack.pop(); continue; }
+    const [d, nx, ny, opp] = pick(opts, rnd);
+    open[key(x, y)][d] = true;
+    open[key(nx, ny)][opp] = true;
+    seen[key(nx, ny)] = true;
+    stack.push([nx, ny]);
+  }
+  // distance map from a random start, exit = farthest cell
+  const start = { x: Math.floor(rnd() * N), y: Math.floor(rnd() * N) };
+  const dist = {}; const q = [[start.x, start.y, 0]]; dist[key(start.x, start.y)] = 0;
+  let far = { x: start.x, y: start.y, d: 0 };
+  while (q.length){
+    const [x, y, d] = q.shift();
+    if (d > far.d) far = { x, y, d };
+    for (const [dir, dx, dy] of [["N",0,-1],["E",1,0],["S",0,1],["W",-1,0]]){
+      if (!open[key(x, y)][dir]) continue;
+      const nx = x + dx, ny = y + dy;
+      if (dist[key(nx, ny)] == null){ dist[key(nx, ny)] = d + 1; q.push([nx, ny, d + 1]); }
+    }
+  }
+  const labels = shuffle(ROOM_LABELS.slice(), rnd);
+  const labelAt = {};
+  let i = 0;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) labelAt[key(x, y)] = labels[i++ % labels.length];
+  const exit = { x: far.x, y: far.y };
+  labelAt[key(exit.x, exit.y)] = "THE EXIT";
+  // shortest path start -> exit
+  const prev = {}; const q2 = [[start.x, start.y]]; const vis = {}; vis[key(start.x, start.y)] = true;
+  while (q2.length){
+    const [x, y] = q2.shift();
+    for (const [dir, dx, dy] of [["N",0,-1],["E",1,0],["S",0,1],["W",-1,0]]){
+      if (!open[key(x, y)][dir]) continue;
+      const nx = x + dx, ny = y + dy;
+      if (!vis[key(nx, ny)]){ vis[key(nx, ny)] = true; prev[key(nx, ny)] = [x, y]; q2.push([nx, ny]); }
+    }
+  }
+  const path = []; let cur = [exit.x, exit.y];
+  while (cur){ path.push(cur); cur = prev[key(cur[0], cur[1])]; }
+  path.reverse();
+  return { N, open, start, exit, labelAt, path, key, dist };
+}
+
+function buildRoom(seed, code){
+  const rnd = rngFrom(hashStr(code + "|" + seed));
+  return {
+    keypad: genKeypad(rnd),
+    breakers: genBreakers(rnd),
+    valves: genValves(rnd),
+    maze: genMaze(rnd)
+  };
+}
+
+/* ------------------------------ app state ------------------------------ */
+const app = {
+  view: "lobby",
+  me: { id: uid(), name: "", role: "runner" },
+  code: "",
+  host: false,
+  seed: 0,
+  st: null,
+  puz: null,
+  link: null,
+  peerLast: 0,
+  peerName: "",
+  peerRole: null,
+  chat: [],
+  dev: false,
+  swapView: false,
+  toastT: null,
+  lastHoldTick: 0,
+  conn: "off"
+};
+
+function isHost(){ return app.host; }
+function myRole(){
+  if (!app.st) return null;
+  const p = app.st.players;
+  if (p.runner && p.runner.id === app.me.id) return "runner";
+  if (p.arch && p.arch.id === app.me.id) return "arch";
+  return null;
+}
+function otherRole(r){ return r === "runner" ? "arch" : "runner"; }
+function partnerName(r){
+  const o = otherRole(r);
+  const p = app.st && app.st.players[o];
+  return p ? p.name : "your partner";
+}
+function peerOnline(){
+  return app.peerLast && (Date.now() - app.peerLast < 9000);
+}
+function toast(msg){
+  const t = $("#toast");
+  if (!t) return;
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(app.toastT);
+  app.toastT = setTimeout(() => t.classList.remove("show"), 2600);
+}
+
+/* ------------------------------ networking ------------------------------ */
+function topicFor(code){ return TOPIC_BASE + "/" + code; }
+
+function connectNet(){
+  if (app.link) app.link.stop();
+  app.conn = "connecting";
+  app.link = new MqttLink(topicFor(app.code), {
+    onopen(){
+      app.conn = "on";
+      announce();
+      if (isHost()) publishState();
+      else send({ t: "q", id: app.me.id });
+      render();
+    },
+    onclose(wasOn){
+      app.conn = "off";
+      render();
+    },
+    onmessage(text){
+      let m;
+      try { m = JSON.parse(text); } catch(e){ return; }
+      handleMessage(m);
+    }
+  });
+  app.link.start();
+  render();
+}
+
+function send(obj){
+  if (!app.link) return false;
+  return app.link.publish(JSON.stringify(obj), false);
+}
+function publishState(){
+  if (!app.link || !app.st) return false;
+  return app.link.publish(JSON.stringify({ t: "s", st: app.st, id: app.me.id }), true);
+}
+function announce(){
+  if (!app.link) return;
+  const r = myRole();
+  send({ t: "h", id: app.me.id, name: app.me.name, role: r || app.me.role, host: isHost() });
+}
+
+let helloTimer = null, hostTick = null;
+function startLoops(){
+  clearInterval(helloTimer); clearInterval(hostTick);
+  helloTimer = setInterval(() => {
+    announce();
+    if (!isHost() && !app.st) send({ t: "q", id: app.me.id });
+  }, 2600);
+  hostTick = setInterval(hostTickFn, 250);
+}
+
+function hostTickFn(){
+  if (!app.st) return;
+  const now = Date.now();
+  if (isHost()){
+    // start the clock once both players are in
+    if (!app.st.startedAt && app.st.players.runner && app.st.players.arch){
+      app.st.startedAt = now; publishState();
+    }
+    // both-hold finish
+    if (app.st.stage === 4 && !app.st.won){
+      const both = app.st.hold.runner && app.st.hold.arch;
+      if (both){
+        if (!app.st.holdStart) { app.st.holdStart = now; publishState(); }
+        else if (now - app.st.holdStart >= 2000){ app.st.won = true; app.st.wonAt = now; Sfx.win(); publishState(); render(); }
+      } else if (app.st.holdStart){ app.st.holdStart = null; publishState(); }
+    }
+  }
+  // local hold progress bar
+  const bar = $("#holdbar");
+  if (bar && app.st && app.st.stage === 4){
+    const p = app.st.holdStart ? clamp((Date.now() - app.st.holdStart) / 2000, 0, 1) : 0;
+    bar.style.width = (p * 100).toFixed(0) + "%";
+  }
+  // timer refresh
+  const tEl = $("#clock");
+  if (tEl && app.st){
+    const end = app.st.wonAt || Date.now();
+    tEl.textContent = fmtTime((app.st.startedAt ? end - app.st.startedAt : 0));
+  }
+  // peer presence refresh
+  if (app.st && (Date.now() - app.lastHoldTick > 1500)){
+    app.lastHoldTick = Date.now();
+    const pill = $("#peerpill");
+    if (pill){
+      const on = peerOnline();
+      pill.className = "pill " + (on ? "ok" : "warn");
+      pill.innerHTML = "<b>" + (on ? "PARTNER ONLINE" : "WAITING FOR PARTNER") + "</b>";
+    }
+  }
+}
+
+function handleMessage(m){
+  if (!m || !m.t) return;
+  if (m.id && m.id === app.me.id) return;   // ignore our own echoes
+  switch (m.t){
+    case "h":
+      app.peerLast = Date.now();
+      app.peerName = m.name || "Partner";
+      if (isHost() && app.st && m.id !== app.me.id){
+        const P = app.st.players;
+        let changed = false;
+        if (P.runner && P.runner.id === m.id){ if (P.runner.name !== app.peerName){ P.runner.name = app.peerName; changed = true; } }
+        else if (P.arch && P.arch.id === m.id){ if (P.arch.name !== app.peerName){ P.arch.name = app.peerName; changed = true; } }
+        else if (!P.runner && app.me.role !== "runner"){ P.runner = { id: m.id, name: app.peerName }; changed = true; }
+        else if (!P.arch && app.me.role !== "arch"){ P.arch = { id: m.id, name: app.peerName }; changed = true; }
+        else if (!P.runner){ P.runner = { id: m.id, name: app.peerName }; changed = true; }
+        else if (!P.arch){ P.arch = { id: m.id, name: app.peerName }; changed = true; }
+        if (changed){ publishState(); render(); }
+      }
+      break;
+    case "q":
+      if (isHost() && app.st) publishState();
+      break;
+    case "s":
+      if (m.id && m.id !== app.me.id) app.peerLast = Date.now();
+      applyState(m.st);
+      break;
+    case "a":
+      if (isHost()) hostApply(m.a, m.role, m.id);
+      break;
+    case "c":
+      app.chat.push({ who: m.name || "Partner", text: m.m || "", me: false });
+      if (app.chat.length > 60) app.chat.shift();
+      Sfx.msg();
+      renderChat();
+      break;
+    case "x":
+      app.peerLast = 0;
+      render();
+      break;
+  }
+}
+
+function applyState(st){
+  if (!st) return;
+  const first = !app.st;
+  app.st = st;
+  if (!app.puz || app.seed !== st.seed){ app.seed = st.seed; app.puz = buildRoom(st.seed, app.code); }
+  if (first && app.view !== "room"){ app.view = "room"; }
+  render();
+}
+
+/* ------------------------------ actions ------------------------------ */
+function act(a){
+  if (!app.st) return;
+  if (isHost()) hostApply(a, myRole(), app.me.id);
+  else send({ t: "a", a: a, role: myRole(), id: app.me.id });
+}
+
+function hostApply(a, role, id){
+  if (!a || !app.st) return;
+  const st = app.st;
+  const p = app.puz;
+  let changed = false;
+
+  if (a.k === "swap" && st.stage < 4){
+    if (st.players.runner && st.players.arch){
+      const r = st.players.runner, ar = st.players.arch;
+      st.players.runner = ar; st.players.arch = r;
+      changed = true;
+      toast("Roles swapped");
+    }
+  } else if (a.k === "restart"){
+    restartRoom();
+    return;
+  } else if (a.k === "press" && st.stage === 0 && role === "runner"){
+    const g = p.keypad.pad[a.i];
+    const need = p.keypad.code[st.entry.length];
+    if (g && need && g.n === need.n){
+      st.entry.push(a.i);
+      Sfx.click();
+      if (st.entry.length >= 4){
+        st.solved[0] = true; Sfx.door();
+        setTimeout(() => { if (app.st) { app.st.stage = 1; app.st.entry = []; publishState(); render(); } }, 1100);
+      }
+    } else {
+      st.entry = []; st.wrongAt = Date.now(); st.wrongIdx = a.i || 0;
+      Sfx.bad();
+    }
+    changed = true;
+  } else if (a.k === "flip" && st.stage === 1 && role === "runner"){
+    st.flipTries = (st.flipTries || 0) + 1;
+    if (a.i === p.breakers.target){
+      st.solved[1] = true; Sfx.clunk();
+      setTimeout(() => { if (app.st) { app.st.stage = 2; publishState(); render(); } }, 1100);
+    } else {
+      st.flipAt = Date.now(); st.flipIdx = a.i; Sfx.bad();
+    }
+    changed = true;
+  } else if (a.k === "valve" && st.stage === 2 && role === "runner"){
+    const c = a.c;
+    if (["r","b","g","y"].includes(c)){
+      st.valves[c] = (st.valves[c] + (a.d > 0 ? 1 : 9)) % 10;
+      Sfx.click();
+      const v = st.valves;
+      if (p.valves.test.every(f => f(v))){
+        st.solved[2] = true; Sfx.door();
+        setTimeout(() => { if (app.st) { app.st.stage = 3; publishState(); render(); } }, 1100);
+      }
+      changed = true;
+    }
+  } else if (a.k === "move" && st.stage === 3 && role === "runner"){
+    const pos = st.pos || { x: p.maze.start.x, y: p.maze.start.y };
+    const d = a.d;
+    if (p.maze.open[p.maze.key(pos.x, pos.y)][d]){
+      const dx = d === "E" ? 1 : d === "W" ? -1 : 0;
+      const dy = d === "S" ? 1 : d === "N" ? -1 : 0;
+      const np = { x: pos.x + dx, y: pos.y + dy };
+      st.pos = np; st.moves = (st.moves || 0) + 1; Sfx.click();
+      if (np.x === p.maze.exit.x && np.y === p.maze.exit.y){
+        st.solved[3] = true; Sfx.door();
+        setTimeout(() => { if (app.st) { app.st.stage = 4; publishState(); render(); } }, 1200);
+      }
+      changed = true;
+    } else {
+      st.bumpAt = Date.now();
+      changed = true;
+    }
+  } else if (a.k === "hold" && st.stage === 4){
+    const r = role || (a.r);
+    if (r) { st.hold[r] = !!a.v; changed = true; }
+  }
+
+  if (changed){ publishState(); render(); }
+}
+
+function restartRoom(){
+  const seed = Math.floor(Math.random() * 1e9);
+  const players = app.st ? app.st.players : { runner: null, arch: null };
+  app.st = newState(app.code, seed);
+  app.st.players = players;
+  app.seed = seed;
+  app.puz = buildRoom(seed, app.code);
+  app.chat = [];
+  publishState();
+  render();
+}
+
+function newState(code, seed){
+  return {
+    v: 3, code: code, seed: seed, createdAt: Date.now(),
+    stage: 0, solved: [false, false, false, false],
+    players: { runner: null, arch: null },
+    startedAt: null,
+    entry: [], wrongAt: 0, wrongIdx: -1,
+    flipTries: 0, flipAt: 0, flipIdx: -1,
+    valves: { r: 0, b: 0, g: 0, y: 0 },
+    pos: null, moves: 0, bumpAt: 0,
+    hold: { runner: false, arch: false }, holdStart: null,
+    won: false, wonAt: null
+  };
+}
+
+/* ------------------------------ lobby actions ------------------------------ */
+function createRoom(role){
+  app.me.role = role;
+  app.code = randCode();
+  app.host = true;
+  const seed = Math.floor(Math.random() * 1e9);
+  app.seed = seed;
+  app.st = newState(app.code, seed);
+  app.st.players[role] = { id: app.me.id, name: app.me.name };
+  app.puz = buildRoom(seed, app.code);
+  app.view = "room";
+  app.chat = [];
+  connectNet();
+  startLoops();
+  render();
+}
+
+function joinRoom(code){
+  app.code = code.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  app.host = false;
+  app.st = null;
+  app.puz = null;
+  app.view = "room";
+  app.chat = [];
+  connectNet();
+  startLoops();
+  render();
+}
+
+/* ------------------------------ rendering ------------------------------ */
+const STAGE_NAMES = ["SYMBOL LOCK", "BREAKER PANEL", "PRESSURE VALVES", "THE MAZE", "THE EXIT"];
+
+function render(){
+  const root = $("#app");
+  const activeId = document.activeElement ? document.activeElement.id : "";
+  const activeVal = document.activeElement && document.activeElement.value;
+  if (app.view === "lobby") root.innerHTML = lobbyHtml();
+  else root.innerHTML = roomHtml();
+  if (activeId === "chatin"){
+    const el = $("#chatin");
+    if (el){ el.value = activeVal || ""; el.focus(); }
+  }
+  if (activeId === "namein"){
+    const el = $("#namein");
+    if (el){ el.value = activeVal || ""; el.focus(); }
+  }
+  if (activeId === "codein"){
+    const el = $("#codein");
+    if (el){ el.value = activeVal || ""; el.focus(); }
+  }
+  renderChat();
+}
+
+function lobbyHtml(){
+  return `
+  <div class="card">
+    <div class="lobby-title">SPLITROOM</div>
+    <div class="lobby-sub">TWO PLAYERS · ONE MAZE · NO WAY OUT ALONE</div>
+    <p>You are both trapped in the same maze, in two different places. One of you stands in the corridors with the locks. The other sits in the control room with the maps and the manuals. Neither of you can get out without the other talking.</p>
+    <div class="grid2" style="margin-top:6px">
+      <div>
+        <div class="field">
+          <label>YOUR NAME</label>
+          <input type="text" id="namein" maxlength="14" placeholder="e.g. Ahmed" value="${esc(app.me.name)}">
+        </div>
+        <div class="field"><label>I WILL PLAY AS</label></div>
+        <div class="rolepick">
+          <button class="rolecard ${app.me.role === "runner" ? "on" : ""}" data-act="pickrole" data-r="runner">
+            <b>THE RUNNER</b>
+            <span>Inside the maze. You see the locks, the keypad, the valves and the doors. You press and turn things.</span>
+          </button>
+          <button class="rolecard ${app.me.role === "arch" ? "on" : ""}" data-act="pickrole" data-r="arch">
+            <b>THE ARCHIVIST</b>
+            <span>In the control room. You see the sequence sheets, the panel manual and the map. You read things out.</span>
+          </button>
+        </div>
+        <div class="btnrow">
+          <button class="btn primary" data-act="create">CREATE ROOM</button>
+        </div>
+      </div>
+      <div>
+        <div class="field">
+          <label>JOINING SOMEONE? TYPE THEIR 5-LETTER CODE</label>
+          <input type="text" id="codein" maxlength="5" placeholder="ABC23" style="letter-spacing:.3em; text-transform:uppercase">
+        </div>
+        <div class="btnrow">
+          <button class="btn teal" data-act="join">JOIN ROOM</button>
+        </div>
+        <div class="note">You and your partner each open this same file on your own computer. One of you creates a room and reads out the 5-letter code; the other types it in. That is the only setup.</div>
+      </div>
+    </div>
+  </div>
+  <div class="grid2">
+    <div class="card">
+      <h2>HOW IT WORKS</h2>
+      <p>Five doors. Each one needs something only your partner can see: a sequence, a rule, a set of constraints, a route through the maze.</p>
+      <p>Nothing in the game tells you both the same thing. If you are stuck, you are probably not asking each other enough questions.</p>
+      <p>There is no chat requirement: the game has a small text box, but it is built to be played on a voice call. Call each other before you start.</p>
+    </div>
+    <div class="card">
+      <h2>BEFORE YOU START</h2>
+      <p>Both of you need this file and an internet connection. It is a single HTML file: double-click it and it opens in your browser.</p>
+      <p>Works on any computer with a browser. No install, no account, nothing to download after this.</p>
+      <p>Time is counted from the moment you are both in the room. There is no way to lose: the maze waits for you.</p>
+    </div>
+  </div>`;
+}
+
+function roomHtml(){
+  const code = app.code || "-----";
+  const role = myRole();
+  const st = app.st;
+  const elapsed = st && st.startedAt ? fmtTime((st.wonAt || Date.now()) - st.startedAt) : "00:00";
+  const dots = [0,1,2,3,4].map(i => {
+    const done = st && (i < st.stage || (st.stage === 5));
+    const now = st && i === st.stage;
+    return `<div class="dot ${done ? "done" : now ? "now" : ""}"></div>`;
+  }).join("");
+  const connPill = app.conn === "on" ? `<span class="pill ok"><b>CONNECTED</b></span>`
+    : app.conn === "connecting" ? `<span class="pill warn"><b>CONNECTING…</b></span>`
+    : `<span class="pill bad"><b>RECONNECTING…</b></span>`;
+
+  let body;
+  if (!st){
+    body = `<div class="card" style="text-align:center; padding:48px 20px">
+      <div class="stage-title">WAITING FOR THE ROOM</div>
+      <p style="max-width:520px;margin:10px auto">Looking for room <b class="mono" style="color:#ffb454">${esc(code)}</b>. Keep this window open. If the host has not created the room yet, it will connect the moment they do.</p>
+      <div class="btnrow" style="justify-content:center"><button class="btn" data-act="leave">BACK</button></div>
+    </div>`;
+  } else if (st.won){
+    body = winHtml();
+  } else {
+    const r = role || app.me.role;
+    body = `<div class="stagewrap ${r === "runner" ? "runner" : "arch"}">
+      <div class="rolebar">
+        <span class="tag ${r === "runner" ? "runner" : "arch"}">${r === "runner" ? "YOU ARE THE RUNNER" : "YOU ARE THE ARCHIVIST"}</span>
+        <span class="who">${esc(app.me.name || "You")}${st.players[otherRole(r)] ? " · with " + esc(st.players[otherRole(r)].name) : " · waiting for a partner"}</span>
+        ${app.dev ? `<span class="pill" style="margin-left:auto"><b style="cursor:pointer" data-act="devswap">SWITCH VIEW</b></span>` : ""}
+      </div>
+      ${stageHtml(st.stage, app.swapView ? otherRole(r) : r)}
+    </div>`;
+  }
+
+  return `
+  <div class="top">
+    <div class="brand">SPLITROOM<small>TWO PLAYERS · ONE WAY OUT</small></div>
+    <div class="grow"></div>
+    <span class="pill"><b>ROOM ${esc(code)}</b> <span style="cursor:pointer;color:#ffb454" data-act="copy">COPY</span></span>
+    <span class="pill"><b id="clock">${elapsed}</b></span>
+    <div class="dots">${dots}</div>
+    <span class="pill" id="peerpill"><b>${peerOnline() ? "PARTNER ONLINE" : "WAITING FOR PARTNER"}</b></span>
+    ${connPill}
+  </div>
+  <div class="shell">
+    <div>${body}</div>
+    <div class="side">
+      <div class="sidecard">
+        <h3>PARTNER</h3>
+        <div class="peer">
+          ${st && st.players.runner ? `<b>${esc(st.players.runner.name)}</b> · RUNNER` : `<b>—</b> · empty seat`}<br>
+          ${st && st.players.arch ? `<b>${esc(st.players.arch.name)}</b> · ARCHIVIST` : `<b>—</b> · empty seat`}
+        </div>
+        <div class="note" style="margin-top:8px">${peerOnline() ? "Connected." : "Not answering. Ask them to keep the page open."}</div>
+      </div>
+      <div class="sidecard">
+        <h3>CHAT</h3>
+        <div class="log" id="chatlog"></div>
+        <div class="chatrow">
+          <input type="text" id="chatin" maxlength="180" placeholder="type… (use your voice call)">
+          <button class="btn" data-act="sendchat">SEND</button>
+        </div>
+      </div>
+      <div class="sidecard">
+        <h3>ROOM</h3>
+        <div class="btnrow" style="margin-top:0">
+          ${isHost() ? `<button class="btn" data-act="swap">SWAP ROLES</button>` : ``}
+          ${isHost() ? `<button class="btn" data-act="restart">NEW MAZE</button>` : ``}
+          <button class="btn" data-act="leave">LEAVE</button>
+        </div>
+        <div class="note">Relay: ${esc(app.link ? app.link.brokerName : "—")}</div>
+      </div>
+    </div>
+  </div>`;
+}
+
+function winHtml(){
+  const st = app.st;
+  const time = st.startedAt ? fmtTime((st.wonAt || Date.now()) - st.startedAt) : "00:00";
+  return `<div class="stagewrap" style="text-align:center; padding:38px 20px">
+    <h1 style="font-size:30px;letter-spacing:.24em;color:#4fe0c0">YOU ARE OUT</h1>
+    <p style="color:#7d8f9c;max-width:520px;margin:10px auto">The door closed behind you. Whatever was chasing you is still in there.</p>
+    <div class="stats">
+      <div class="stat"><b>${time}</b><span>TIME</span></div>
+      <div class="stat"><b>${st.flipTries || 0}</b><span>WRONG BREAKERS</span></div>
+      <div class="stat"><b>${st.moves || 0}</b><span>STEPS IN THE MAZE</span></div>
+    </div>
+    <div class="btnrow" style="justify-content:center">
+      ${isHost() ? `<button class="btn primary" data-act="restart">NEW MAZE</button>` : `<button class="btn" disabled>WAITING FOR HOST</button>`}
+      <button class="btn" data-act="leave">BACK TO START</button>
+    </div>
+  </div>`;
+}
+
+function stageHtml(stage, role){
+  if (stage === 0) return stage0(role);
+  if (stage === 1) return stage1(role);
+  if (stage === 2) return stage2(role);
+  if (stage === 3) return stage3(role);
+  return stage4(role);
+}
+
+function stage0(role){
+  const p = app.puz.keypad, st = app.st;
+  const flashIdx = Date.now() - st.wrongAt < 900 ? st.wrongIdx : -1;
+  if (role === "runner"){
+    const slots = [0,1,2,3].map(i => st.entry[i] != null
+      ? `<div class="slot filled">${p.pad[st.entry[i]].g}</div>` : `<div class="slot"></div>`).join("");
+    const keys = p.pad.map((g, i) =>
+      `<button class="key ${flashIdx === i ? "bad" : ""}" data-act="press" data-i="${i}">${g.g}</button>`).join("");
+    return `<div class="stage-title">DOOR 1 — SYMBOL LOCK</div>
+      <div class="stage-desc">Four symbols, in order. You cannot read the code from here: <b style="color:#ffb454">${esc(partnerName("runner"))}</b> has the sequence sheet. Describe each symbol out loud and press what they tell you.</div>
+      <div class="slots">${slots}</div>
+      <div class="pad">${keys}</div>
+      <div class="hintline">One wrong symbol clears the whole entry. Read the shapes carefully — some of them look alike.</div>`;
+  }
+  const seq = p.code.map((g, i) =>
+    `<div class="seqitem"><span class="n">${ordinal(i + 1).toUpperCase()}</span><span class="v">${g.n} ${g.g}</span></div>`).join("");
+  const legend = p.pad.map(g => `<div class="lg"><span class="g">${g.g}</span>${g.n}</div>`).join("");
+  return `<div class="stage-title">DOOR 1 — SEQUENCE SHEET</div>
+    <div class="stage-desc">This is the code for the door <b style="color:#4fe0c0">${esc(partnerName("arch"))}</b> is standing at. Read it out in order, and describe the shape of each symbol: they can only see the keypad.</div>
+    <div class="sheet">
+      <h3>THE CODE</h3>
+      <div class="seq">${seq}</div>
+      <h3 style="margin-top:16px">SYMBOL REFERENCE</h3>
+      <div class="legend">${legend}</div>
+    </div>
+    <div class="hintline">You cannot press anything. If they press a wrong symbol the entry resets, so go one at a time and wait for them to confirm.</div>`;
+}
+
+function stage1(role){
+  const b = app.puz.breakers, st = app.st;
+  if (role === "runner"){
+    const leds = [0,1,2,3,4,5].map(i => `<div class="led ${i < b.leds ? "on" : ""}"></div>`).join("");
+    const brk = b.colors.map((c, i) => {
+      const wrong = Date.now() - st.flipAt < 900 && st.flipIdx === i;
+      return `<div class="brk ${wrong ? "off" : ""}">
+        <div class="idx">${ordinal(i + 1).toUpperCase()}</div>
+        <div class="col" style="color:${CCOLOR[c]}">${c}</div>
+        <div class="sw ${wrong ? "down" : ""}"></div>
+        <button data-act="flip" data-i="${i}">FLIP</button>
+      </div>`;
+    }).join("");
+    return `<div class="stage-title">DOOR 2 — BREAKER PANEL</div>
+      <div class="stage-desc">One breaker opens the door and five of them hurt. <b style="color:#ffb454">${esc(partnerName("runner"))}</b> has the panel manual, but the rules ask questions only you can answer: read the panel out loud.</div>
+      <div class="panel-box">
+        <div class="serial mono">${esc(b.serial)}</div>
+        <div class="ord">INDICATOR LIGHTS</div>
+        <div class="leds">${leds}</div>
+      </div>
+      <div class="breakers">${brk}</div>
+      <div class="hintline">Six breakers, left to right. Tell your partner the colours and the serial exactly.</div>`;
+  }
+  const rules = b.rules.map((r, i) =>
+    `<div class="rule"><span class="n">${i + 1}.</span><span>If ${r.cond}, ${r.act}.</span></div>`).join("");
+  return `<div class="stage-title">DOOR 2 — PANEL MANUAL</div>
+    <div class="stage-desc">Four rules for the breaker panel. Only one of them is true for the panel in front of <b style="color:#4fe0c0">${esc(partnerName("arch"))}</b>. Ask them what you need to know.</div>
+    <div class="rules">${rules}</div>
+    <div class="hintline">You cannot see the panel. Colours, the serial number, the lit lights — all of that has to come from them.</div>`;
+}
+
+function stage2(role){
+  const v = app.puz.valves, st = app.st;
+  const names = { r: "RED", b: "BLUE", g: "GREEN", y: "YELLOW" };
+  const open = v.test.every(f => f(st.valves));
+  if (role === "runner"){
+    const valves = ["r","b","g","y"].map(k => `
+      <div class="valve ${k}">
+        <div class="vn">${names[k]}</div>
+        <div class="vv">${st.valves[k]}</div>
+        <div class="vb">
+          <button data-act="valve" data-c="${k}" data-d="-1">−</button>
+          <button data-act="valve" data-c="${k}" data-d="1">+</button>
+        </div>
+      </div>`).join("");
+    return `<div class="stage-title">DOOR 3 — PRESSURE VALVES</div>
+      <div class="stage-desc">Four valves, one correct setting. The rules are on <b style="color:#ffb454">${esc(partnerName("runner"))}</b>'s side, not yours: tell them the numbers, they tell you where to set each one.</div>
+      <div class="valves">${valves}</div>
+      <div class="hintline" style="margin-top:16px">${open ? `<span class="status-open">● PRESSURE CORRECT — DOOR OPENING</span>` : `<span class="status-lock">● PRESSURE WRONG — DOOR SEALED</span>`}</div>`;
+  }
+  const cons = v.cons.map(c => `<li>— ${esc(c)}</li>`).join("");
+  return `<div class="stage-title">DOOR 3 — VALVE RULES</div>
+    <div class="stage-desc">These rules set the four valves <b style="color:#4fe0c0">${esc(partnerName("arch"))}</b> is standing in front of. They can only see the numbers, so ask for them and work it out together.</div>
+    <div class="sheet">
+      <h3>ALL OF THESE MUST BE TRUE</h3>
+      <ul class="constraints">${cons}</ul>
+    </div>
+    <div class="hintline">The valves run from 0 to 9 and wrap around. There is exactly one correct setting.</div>`;
+}
+
+function stage3(role){
+  const m = app.puz.maze, st = app.st;
+  const pos = st.pos || { x: m.start.x, y: m.start.y };
+  if (role === "runner"){
+    const here = m.labelAt[m.key(pos.x, pos.y)];
+    const cells = [];
+    const mk = (d, label) => {
+      const ok = m.open[m.key(pos.x, pos.y)][d];
+      return `<button class="dir ${ok ? "" : "blocked"}" ${ok ? `data-act="move" data-d="${d}"` : "disabled"}>${label}</button>`;
+    };
+    cells.push(`<div></div>${mk("N", "▲")}<div></div>`);
+    cells.push(`${mk("W", "◀")}<div class="here">${esc(here)}</div>${mk("E", "▶")}`);
+    cells.push(`<div></div>${mk("S", "▼")}<div></div>`);
+    return `<div class="stage-title">DOOR 4 — THE MAZE</div>
+      <div class="stage-desc">You are walking the maze. <b style="color:#ffb454">${esc(partnerName("runner"))}</b> has the map and can see where you are. Tell them the name of your room and move where they say.</div>
+      <div class="compass">${cells.join("")}</div>
+      <div class="hintline" style="text-align:center">Room: <b style="color:#ffb454">${esc(here)}</b> · steps taken: ${st.moves || 0}</div>`;
+  }
+  const N = m.N;
+  const cells = [];
+  for (let y = 0; y < N; y++){
+    for (let x = 0; x < N; x++){
+      const k = m.key(x, y);
+      const label = m.labelAt[k];
+      const isMe = x === pos.x && y === pos.y;
+      const isExit = x === m.exit.x && y === m.exit.y;
+      const onPath = m.path.some(p => p[0] === x && p[1] === y);
+      const o = m.open[k];
+      const doors = `<i class="d n ${o.N ? "on" : ""}"></i><i class="d e ${o.E ? "on" : ""}"></i><i class="d s ${o.S ? "on" : ""}"></i><i class="d w ${o.W ? "on" : ""}"></i>`;
+      cells.push(`<div class="cell ${isMe ? "me" : ""} ${isExit ? "exit" : ""} ${onPath && !isMe ? "path" : ""}">${doors}<span>${esc(label)}</span></div>`);
+    }
+  }
+  return `<div class="stage-title">DOOR 4 — THE MAP</div>
+    <div class="stage-desc">This is the maze. The glowing room is <b style="color:#4fe0c0">${esc(partnerName("arch"))}</b>. The green route leads to the exit — guide them along it, room by room.</div>
+    <div class="maze" style="grid-template-columns:repeat(${N},64px)">${cells.join("")}</div>
+    <div class="hintline">The small marks on each room are its doors. If they take a wrong turn, you can see it happen.</div>`;
+}
+
+function stage4(role){
+  const st = app.st;
+  const mine = st.hold[role], theirs = st.hold[otherRole(role)];
+  const r = role || "runner";
+  return `<div class="stage-title">THE EXIT — TWO HANDS</div>
+    <div class="stage-desc">The last door has two release levers, one on each side. They only turn together: you both have to hold at the same moment, and keep holding.</div>
+    <div class="holdwrap">
+      <button class="holdbtn ${mine ? "on" : ""}" data-hold="1">${mine ? "HOLDING" : "HOLD"}<small>YOUR LEVER</small></button>
+      <div class="holdbtn ${theirs ? "on" : ""}">${theirs ? "HOLDING" : "WAITING"}<small>${esc(partnerName(r))}'S LEVER</small></div>
+    </div>
+    <div class="bar"><i id="holdbar"></i></div>
+    <div class="hintline" style="text-align:center">Count it down together. Two full seconds, both hands.</div>`;
+}
+
+function renderChat(){
+  const log = $("#chatlog");
+  if (!log) return;
+  log.innerHTML = app.chat.map(m => m.sys
+    ? `<div class="sys">${esc(m.text)}</div>`
+    : `<div class="m ${m.me ? "me" : ""}"><b>${esc(m.who)}</b> ${esc(m.text)}</div>`).join("");
+  log.scrollTop = log.scrollHeight;
+}
+
+/* ------------------------------ input wiring ------------------------------ */
+document.addEventListener("click", (e) => {
+  const el = e.target.closest("[data-act]");
+  if (!el) return;
+  const a = el.getAttribute("data-act");
+  if (a === "pickrole"){
+    app.me.role = el.getAttribute("data-r");
+    render();
+  } else if (a === "create"){
+    const nm = ($("#namein") && $("#namein").value.trim()) || "Player";
+    app.me.name = nm.slice(0, 14);
+    createRoom(app.me.role);
+  } else if (a === "join"){
+    const nm = ($("#namein") && $("#namein").value.trim()) || "Player";
+    const code = ($("#codein") && $("#codein").value.trim()) || "";
+    app.me.name = nm.slice(0, 14);
+    if (code.replace(/[^A-Za-z0-9]/g, "").length < 4){ toast("Type the 5-letter room code first"); return; }
+    joinRoom(code);
+  } else if (a === "leave"){
+    leaveRoom();
+  } else if (a === "copy"){
+    const txt = app.code;
+    const done = () => toast("Room code copied: " + txt);
+    if (navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(txt).then(done).catch(() => toast("Room code: " + txt));
+    } else toast("Room code: " + txt);
+  } else if (a === "press"){
+    act({ k: "press", i: parseInt(el.getAttribute("data-i"), 10) });
+  } else if (a === "flip"){
+    act({ k: "flip", i: parseInt(el.getAttribute("data-i"), 10) });
+  } else if (a === "valve"){
+    act({ k: "valve", c: el.getAttribute("data-c"), d: parseInt(el.getAttribute("data-d"), 10) });
+  } else if (a === "move"){
+    act({ k: "move", d: el.getAttribute("data-d") });
+  } else if (a === "swap"){
+    act({ k: "swap" });
+  } else if (a === "restart"){
+    if (isHost()) restartRoom();
+  } else if (a === "devswap"){
+    app.swapView = !app.swapView; render();
+  } else if (a === "sendchat"){
+    sendChat();
+  }
+});
+
+function sendChat(){
+  const el = $("#chatin");
+  if (!el) return;
+  const txt = (el.value || "").trim();
+  if (!txt) return;
+  el.value = "";
+  app.chat.push({ who: app.me.name || "You", text: txt, me: true });
+  send({ t: "c", m: txt, name: app.me.name || "Partner", id: app.me.id });
+  renderChat();
+}
+
+document.addEventListener("keydown", (e) => {
+  if (e.target && e.target.id === "chatin" && e.key === "Enter"){ e.preventDefault(); sendChat(); }
+  if (e.target && e.target.id === "codein" && e.key === "Enter"){ e.preventDefault(); const b = $('[data-act="join"]'); if (b) b.click(); }
+});
+
+let holdingNow = false;
+function holdStart(e){
+  const el = e.target.closest("[data-hold]");
+  if (!el) return;
+  e.preventDefault();
+  holdingNow = true;
+  act({ k: "hold", v: true, r: myRole() });
+  el.classList.add("on");
+}
+function holdEnd(){
+  if (!holdingNow) return;
+  holdingNow = false;
+  act({ k: "hold", v: false, r: myRole() });
+  const el = document.querySelector("[data-hold]");
+  if (el) el.classList.remove("on");
+}
+document.addEventListener("pointerdown", holdStart);
+document.addEventListener("pointerup", holdEnd);
+document.addEventListener("pointercancel", holdEnd);
+window.addEventListener("blur", () => {
+  if (app.st && app.st.stage === 4) act({ k: "hold", v: false, r: myRole() });
+});
+
+function leaveRoom(){
+  send({ t: "x", id: app.me.id });
+  if (app.link){ app.link.stop(); app.link = null; }
+  clearInterval(helloTimer); clearInterval(hostTick);
+  app.st = null; app.puz = null; app.code = ""; app.host = false; app.view = "lobby";
+  app.chat = []; app.conn = "off";
+  render();
+}
+
+/* ------------------------------ boot ------------------------------ */
+(function boot(){
+  const q = new URLSearchParams(location.search);
+  app.dev = q.has("dev");
+  render();
+  setInterval(() => { if (app.view === "room" && app.st && !app.st.won) render(); }, 30000);
+})();
+</script>
+</body>
+</html>
